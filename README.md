@@ -46,7 +46,7 @@ The GUI follows the Meteor Client layout:
 
 | Module | What it does |
 | --- | --- |
-| Auto Drive | Builds a racing line through every checkpoint and follows it. Toggle key V. Has a No collisions setting. |
+| Auto Drive | Builds a racing line through every checkpoint and follows it. Toggle key V. Has quality, aggression, wall margin, lookahead, jumps and No collisions settings. |
 | Speed | Multiplies the engine force (1x to 8x). Auto Drive uses the base force. |
 | Auto Checkpoint | Teleports through every checkpoint and then the finish line. |
 | Instant Finish | Jumps through all checkpoints and finishes the run. |
@@ -56,7 +56,7 @@ The GUI follows the Meteor Client layout:
 | Freeze Timer | Stops the race timer while the car moves. |
 | No Clip | Turns off collision and gravity, then flies the car forward. |
 | No Collisions | Turns off collision and gravity. The car floats and can pass through walls. |
-| Path Overlay | Shows the racing line, speed colors, brake/apex/turn/jump markers, checkpoints, the target and the predicted path. O toggles it; P cycles line only, line + markers and full debug. |
+| Path Overlay | Shows the racing line, speed colors, brake/apex/turn/jump markers, checkpoints, the target and the predicted path. O toggles it; P cycles line only, line + markers and full debug. L toggles the profiler. |
 | HUD | Shows the active modules on screen. |
 | Rainbow UI | Cycles the menu and HUD text through colors. |
 | Sky / Time | Tints the sky and track: Day, Sunset, Night or Neon, plus a hue slider. |
@@ -67,9 +67,11 @@ The menu saves the settings in the browser.
 
 ## Auto Drive and the path overlay
 
-Auto Drive plans one line for the whole track: start, every checkpoint in order, then the finish. It uses A* over the road cells, resamples the route every 4 units, then moves points sideways in four passes to reduce curvature. The line stays inside the road width minus the wall margin. A forward and backward speed profile gives the grip-limited corner speed and the braking points.
+Auto Drive plans one line for the whole track: start, every checkpoint in order, then the finish. It uses A* over the road cells, resamples the route, then moves points sideways to reduce curvature. The sample spacing and the number of smoothing passes come from the **Quality** setting. The line stays inside the road width minus the wall margin. A forward and backward speed profile gives the grip-limited corner speed and the braking points.
 
 A pure-pursuit controller follows the line with a speed-dependent lookahead. A PI loop sets throttle and brake. The controller counter-steers when the car slides, reverses when it is stuck, and sends a clear error to the overlay when the track data cannot be read or the car flips. The speed module is ignored while Auto Drive is on.
+
+The game steps physics at 1000 Hz. The controller only runs at 60 Hz and the overlay path is sent at 15 Hz. A* uses a binary heap. Jump directions are built once, jumps are only tried at the edge of the road, and ray results are cached. The line is stored in typed arrays, distances are squared, the remaining time is a suffix array, and the control loop reuses its vectors. A track line is cached by track and settings, so a second plan on the same track is free.
 
 The path overlay uses the game camera matrices and a 2D canvas. It adds no Three.js objects and creates no garbage per frame.
 
@@ -80,10 +82,23 @@ The path overlay uses the game camera matrices and a 2D canvas. It adds no Three
 - The dashed cyan line is a 1.8 second prediction from the current speed and steering.
 - The faint dashed line is the raw centerline before the line is moved sideways.
 - The panel shows live speed and target speed, the lap estimate, the time left, the next checkpoint and the distance to the next brake point.
+- The profiler (L) shows the last, average and worst plan time, the last, average and worst control time, the quality and whether the line came from the cache.
 
-The overlay settings are in the HUD tab. They cover the line width, opacity, distance ahead, palette, target, markers, checkpoints, alternative path, predicted path and the three display modes. The browser saves them. O shows or hides the overlay; P changes the mode.
+The overlay settings are in the HUD tab. They cover the line width, opacity, distance ahead, palette, target, markers, checkpoints, alternative path, predicted path, profiler and the three display modes. The browser saves them. O shows or hides the overlay; P changes the mode; L shows or hides the profiler.
 
-Settings in the Auto Drive module: aggression, wall margin, lookahead, use jumps, and **No collisions**. No collisions lets the car pass through walls and gates. The car floats while it is on, so it can miss the road. The headless test still flips the car after about 14 seconds on the first track, so the Auto Drive is not yet a clean lap bot. The overlay, the line and the settings are visible in `diag.png`.
+Settings in the Auto Drive module: quality, aggression, wall margin, lookahead, use jumps, and **No collisions**. Quality has three levels:
+
+| Quality | Line points on track 0 | Plan time, this machine |
+| --- | --- | --- |
+| Low | 141 | 8.7 ms |
+| Medium | 244 | 14.3 ms |
+| High | 325 | 25.9 ms |
+
+The control loop averaged 0.23 to 0.26 ms per 60 Hz tick, with a worst case of 0.9 to 1.1 ms. These are headless SwiftShader numbers from `diag.png` runs; a real GPU run can differ.
+
+No collisions lets the car pass through walls and gates. The car floats while it is on, so it can miss the road.
+
+**Known limit:** Auto Drive is not yet a clean lap bot. The headless test reaches checkpoint 1 on track 0, then drives under an elevated section and flips. Tracks 1 and 2 have hairpins that the controller cannot hold, and it stalls there. The line, the speed profile, the overlay and the profiler work. The lap result is still open. `diag.png` shows the overlay and the profiler. Plan times vary by a few ms between runs.
 
 ## Custom car
 

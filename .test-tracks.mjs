@@ -7,6 +7,11 @@ const PROFILE = process.env.PT_PROFILE || "D:/Temp/pt-tracks";
 const URL = process.env.PT_URL || "http://127.0.0.1:8901/";
 const TRACK = Number(process.argv[2] || 0);
 const MAX_SECONDS = Number(process.argv[3] || 120);
+const USE_NC = process.env.PT_NC === "1";
+const QUALITY = process.env.PT_QUALITY || "medium";
+const AGG = Number(process.env.PT_AGG || 70);
+const SAFE = Number(process.env.PT_SAFE || 4);
+const LOOK = Number(process.env.PT_LOOK || 14);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.rmSync(PROFILE, { recursive: true, force: true });
@@ -115,9 +120,12 @@ const menu = await waitFor(
   20000,
 );
 console.log("loaded/menu:", loaded, menu);
+await evalJs(
+  `window.SeussClient && (window.SeussClient.state.overlay.profiler = true, window.SeussClient.state.overlay.on = true, window.SeussClient.state.overlay.mode = 2)`,
+);
 await evalJs(`window.SeussClient && window.SeussClient.setAutoDrive(true)`);
 await evalJs(
-  `window.SeussClient && window.SeussClient.setSettings({ aggression: 70, safety: 4, lookahead: 14, useJumps: true, noCollisions: true })`,
+  `window.SeussClient && window.SeussClient.setSettings({ aggression: ${AGG}, safety: ${SAFE}, lookahead: ${LOOK}, useJumps: true, noCollisions: ${USE_NC}, quality: "${QUALITY}" })`,
 );
 await sleep(300);
 console.log(
@@ -148,7 +156,7 @@ const trackName = await evalJs(
 );
 console.log("track info:", info, trackName);
 await evalJs(`document.querySelector(".track-info .button.play")?.click()`);
-await sleep(8000);
+await sleep(2500);
 const diag = await evalJs(`(() => {
   const p = window.SeussClient?.telemetry.path;
   const c = window.SeussClient?.telemetry.car;
@@ -164,6 +172,14 @@ const diag = await evalJs(`(() => {
     onRoad: p?.onRoad ?? null,
     error: p?.error ?? null,
     line: p?.lineTotal ?? null,
+    lineIndex: p?.lineIndex ?? null,
+    head: p?.head ?? null,
+    pathFirst: p?.path?.slice(0, 4) ?? null,
+    carQuat: c?.quaternion ?? null,
+    up: p?.up ?? null,
+    ang: p?.ang ?? null,
+    sel: p?.sel ?? null,
+    prof: p?.prof ?? null,
     workers: window.__ptWorkers || 0,
     msgs: window.__ptMsgs || 0,
     canvases: [...document.querySelectorAll("canvas")].map((c) => c.id),
@@ -179,6 +195,7 @@ const t0 = Date.now();
 let last = null;
 let finished = false;
 let lastPos = null;
+let dumped = false;
 let jumps = 0;
 let offTrack = 0;
 for (let i = 0; i < MAX_SECONDS * 2; i++) {
@@ -206,6 +223,10 @@ for (let i = 0; i < MAX_SECONDS * 2; i++) {
       stuck: !!p?.stuck,
       total: p?.total || 0,
       line: p?.lineTotal || 0,
+      up: p?.up ?? null,
+      ang: p?.ang ?? null,
+      sel: p?.sel ?? null,
+      prof: p?.prof || null,
     } : null;
   })()`);
   if (state) {
@@ -217,8 +238,22 @@ for (let i = 0; i < MAX_SECONDS * 2; i++) {
     lastPos = { x: state.x, y: state.y, z: state.z };
     if (state.onRoad === false) offTrack++;
     last = state;
-    if (i % 10 === 0) {
+    if (i % 3 === 0 || i < 12) {
       console.log("t", ((Date.now() - t0) / 1000).toFixed(1), state);
+    }
+    if (!dumped && state.kmh < 1 && state.time > 6) {
+      dumped = true;
+      const dump = await evalJs(`(() => {
+        const p = window.SeussClient?.telemetry.path;
+        const meta = window.SeussClient?.telemetry.line;
+        return {
+          idx: p?.lineIndex ?? null,
+          next: p?.path?.slice(0, 16) ?? null,
+          alt: meta?.alt?.slice(8, 24) ?? null,
+          markers: (meta?.markers || []).filter((m) => Math.abs((m.i || 0) - (p?.lineIndex || 0)) < 24),
+        };
+      })()`);
+      console.log("STUCK DUMP " + JSON.stringify(dump));
     }
     if (state.error && /flipped|Track data|cannot/i.test(state.error)) {
       console.log("AUTO DRIVE ERROR:", state.error);
@@ -241,6 +276,9 @@ const result = last
       checkpoints: last.cp,
       total: last.total,
       line: last.line,
+      quality: QUALITY,
+      noCollisions: USE_NC,
+      prof: last.prof,
       lapTime: last.lapTime,
       targetSpeed: last.targetSpeed,
       jumps,

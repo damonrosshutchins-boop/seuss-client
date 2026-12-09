@@ -1,4 +1,74 @@
-const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, noClip: false, noCollisions: false, autoNoCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, useBoosts: true };
+const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, noClip: false, noCollisions: false, autoNoCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, useBoosts: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0 };
+
+// Quality trades planner work for speed. Low also widens the sample spacing.
+const PT_QUALITY = {
+  low: { step: 7, passes: 1, half: 4, closed: 2500, budget: 6 },
+  medium: { step: 4, passes: 3, half: 2, closed: 5000, budget: 15 },
+  high: { step: 3, passes: 5, half: 1, closed: 9000, budget: 30 },
+};
+
+// Eight way moves for A*.
+const PT_DIRS = [
+  [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1],
+  [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1],
+  [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1],
+  [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1],
+];
+
+// Jump directions are built one time, not for every A* call.
+const PT_JUMP_DIRS = { low: [], medium: [], high: [] };
+for (let dx = -3; dx <= 3; dx++)
+  for (let dz = -3; dz <= 3; dz++)
+    for (let dy = -2; dy <= 2; dy++) {
+      // A car can drop down a gap, but it cannot jump up a wall.
+      if (dy > 0) continue;
+      if (Math.max(Math.abs(dx), Math.abs(dz)) < 2 && Math.abs(dy) < 2) continue;
+      const dir = [dx, dy, dz];
+      PT_JUMP_DIRS.high.push(dir);
+      if (Math.max(Math.abs(dx), Math.abs(dz)) <= 2 && Math.abs(dy) <= 1)
+        PT_JUMP_DIRS.medium.push(dir);
+      if ((dx === 0 || dz === 0) && Math.abs(dx) + Math.abs(dz) === 2 && Math.abs(dy) <= 1)
+        PT_JUMP_DIRS.low.push(dir);
+    }
+
+const PT_LINE_CACHE = new Map();
+const ptCellKey = (x, y, z) => x + "," + y + "," + z;
+
+function ptHeapPush(heap, node) {
+  let i = heap.length;
+  heap.push(node);
+  while (i > 0) {
+    const up = (i - 1) >> 1;
+    if (heap[up].f <= node.f) break;
+    heap[i] = heap[up];
+    i = up;
+  }
+  heap[i] = node;
+}
+
+function ptHeapPop(heap) {
+  const top = heap[0];
+  const last = heap.pop();
+  if (heap.length === 0) return top;
+  let i = 0;
+  const n = heap.length;
+  while (true) {
+    const l = i * 2 + 1,
+      r = l + 1;
+    let m = i;
+    let mf = last.f;
+    if (l < n && heap[l].f < mf) {
+      m = l;
+      mf = heap[l].f;
+    }
+    if (r < n && heap[r].f < mf) m = r;
+    if (m === i) break;
+    heap[i] = heap[m];
+    i = m;
+  }
+  heap[i] = last;
+  return top;
+}
 (()=>{var t={312:(t,e,n)=>{var i;
         /**
          * [js-sha256]{@link https://github.com/emn178/js-sha256}
@@ -14256,27 +14326,19 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
           const gScore = new Map();
           const came = new Map();
           const closed = new Set();
-          const open = [{ c: startCell, g: 0, f: 0 }];
+          const open = [];
+          const quality = PT_QUALITY[PT_CHEAT.quality] ? PT_CHEAT.quality : "medium";
+          const q = PT_QUALITY[quality];
+          const jumpDirs = PT_JUMP_DIRS[quality];
+          const jumpCache = this.ptJumpCache || (this.ptJumpCache = new Map());
           gScore.set(key(startCell), 0);
-          const dirs = [
-            [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1],
-            [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1],
-            [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1],
-            [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1],
-          ];
-          const jumpDirs = [];
-          for (let dx = -3; dx <= 3; dx++)
-            for (let dz = -3; dz <= 3; dz++)
-              for (let dy = -2; dy <= 2; dy++)
-                if (Math.max(Math.abs(dx), Math.abs(dz)) >= 2 || Math.abs(dy) >= 2)
-                  jumpDirs.push([dx, dy, dz]);
+          ptHeapPush(open, { c: startCell, g: 0, f: 0 });
+          const dirs = PT_DIRS;
           let best = startCell,
             bestH = Infinity,
             reached = false;
-          while (open.length > 0 && closed.size < 8000) {
-            let bi = 0;
-            for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
-            const cur = open.splice(bi, 1)[0];
+          while (open.length > 0 && closed.size < q.closed) {
+            const cur = ptHeapPop(open);
             const ck = key(cur.c);
             if (closed.has(ck)) continue;
             closed.add(ck);
@@ -14313,21 +14375,33 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
               const nh =
                 Math.hypot(n.x - goalCell.x, n.z - goalCell.z) +
                 Math.abs(n.y - goalCell.y) * 0.5;
-              open.push({ c: n, g: ng, f: ng + nh });
+              ptHeapPush(open, { c: n, g: ng, f: ng + nh });
             }
             for (const [dx, dy, dz] of jumpDirs) {
+              // Only try a jump at the edge of the road. Normal steps already
+              // cover solid road, so the ray tests are not needed there.
+              const sx = dx > 0 ? 1 : dx < 0 ? -1 : 0;
+              const sz = dz > 0 ? 1 : dz < 0 ? -1 : 0;
+              const sy = dy > 0 ? 1 : dy < 0 ? -1 : 0;
+              if (sx !== 0 && map.has(ptCellKey(cur.c.x + sx, cur.c.y, cur.c.z))) continue;
+              if (sz !== 0 && map.has(ptCellKey(cur.c.x, cur.c.y, cur.c.z + sz))) continue;
+              if (sx === 0 && sz === 0 && map.has(ptCellKey(cur.c.x, cur.c.y + sy, cur.c.z))) continue;
               const n = map.get(
-                cur.c.x + dx + "," + (cur.c.y + dy) + "," + (cur.c.z + dz),
+                ptCellKey(cur.c.x + dx, cur.c.y + dy, cur.c.z + dz),
               );
-              if (null == n || closed.has(key(n))) continue;
-              if (
-                !this.ptRoadClear(
+              if (null == n) continue;
+              const nk = key(n);
+              if (closed.has(nk)) continue;
+              const pair = ck + ">" + nk;
+              let ok = jumpCache.get(pair);
+              if (ok === undefined) {
+                ok = this.ptRoadClear(
                   { x: cur.c.x * 20, y: cur.c.y * 5 + 2.5, z: cur.c.z * 20 },
                   { x: n.x * 20, y: n.y * 5 + 2.5, z: n.z * 20 },
-                )
-              )
-                continue;
-              const nk = key(n);
+                );
+                jumpCache.set(pair, ok);
+              }
+              if (!ok) continue;
               const step = Math.hypot(dx, dz) + Math.abs(dy) * 0.8;
               const ng = gScore.get(ck) + step;
               if (ng >= (gScore.has(nk) ? gScore.get(nk) : Infinity)) continue;
@@ -14336,7 +14410,7 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
               const nh =
                 Math.hypot(n.x - goalCell.x, n.z - goalCell.z) +
                 Math.abs(n.y - goalCell.y) * 0.5;
-              open.push({ c: n, g: ng, f: ng + nh });
+              ptHeapPush(open, { c: n, g: ng, f: ng + nh });
             }
           }
           if (!reached && (best === startCell || bestH > 2.5)) return null;
@@ -14351,17 +14425,18 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
           raw.reverse();
           return raw;
         }
-        ptRacingHalfWidth(map, p, nx, nz) {
+        ptRacingHalfWidth(map, p, nx, nz, step) {
           const cy = Math.round((p.y - 2.5) / 5);
+          const inc = step || 2;
           let pos = 0,
             neg = 0;
-          for (let d = 2; d <= 24; d += 2) {
+          for (let d = inc; d <= 24; d += inc) {
             const cx = Math.round((p.x + nx * d) / 20);
             const cz = Math.round((p.z + nz * d) / 20);
             if (!map.has(cx + "," + cy + "," + cz)) break;
             pos = d;
           }
-          for (let d = 2; d <= 24; d += 2) {
+          for (let d = inc; d <= 24; d += inc) {
             const cx = Math.round((p.x - nx * d) / 20);
             const cz = Math.round((p.z - nz * d) / 20);
             if (!map.has(cx + "," + cy + "," + cz)) break;
@@ -14382,19 +14457,53 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
           if (null == startT) return { error: "This track has no start line" };
           if (null == finish) return { error: "This track has no finish line" };
           if (total < 1) return { error: "This track has no checkpoints" };
-          const nearestCell = (pos) => {
+          const quality = PT_QUALITY[PT_CHEAT.quality] ? PT_CHEAT.quality : "medium";
+          const q = PT_QUALITY[quality];
+          const cacheKey =
+            total +
+            "|" +
+            cells.length +
+            "|" +
+            cells[0].x + "," + cells[0].y + "," + cells[0].z +
+            "|" +
+            Math.round(startT.position.x * 10) + "," + Math.round(startT.position.y * 10) + "," + Math.round(startT.position.z * 10) +
+            "|" +
+            Math.round(finish.position.x * 10) + "," + Math.round(finish.position.z * 10) +
+            "|" +
+            PT_CHEAT.aggression + "|" + PT_CHEAT.safety + "|" +
+            (PT_CHEAT.useJumps ? 1 : 0) + "|" + quality;
+          const cached = PT_LINE_CACHE.get(cacheKey);
+          if (cached) {
+            PT_CHEAT.planCache = true;
+            PT_CHEAT.planMs = 0;
+            return cached;
+          }
+          PT_CHEAT.planCache = false;
+          const planStart = performance.now();
+          this.ptJumpCache = new Map();
+          const nearestCell = (pos, fwd) => {
             let best = null,
-              bestD = Infinity;
+              bestD = Infinity,
+              behind = null,
+              behindD = Infinity;
             for (const c of cells) {
+              const dx = c.x * 20 - pos.x,
+                dz = c.z * 20 - pos.z;
               const d =
-                Math.hypot(c.x * 20 - pos.x, c.z * 20 - pos.z) +
-                Math.abs(c.y * 5 + 2 - pos.y) * 0.4;
+                Math.hypot(dx, dz) + Math.abs(c.y * 5 + 2 - pos.y) * 0.4;
+              if (fwd && dx * fwd.x + dz * fwd.z < -4) {
+                if (d < behindD) {
+                  behindD = d;
+                  behind = c;
+                }
+                continue;
+              }
               if (d < bestD) {
                 bestD = d;
                 best = c;
               }
             }
-            return best;
+            return best || behind;
           };
           const nearestOrderCell = (order, pos) => {
             let best = null,
@@ -14409,10 +14518,16 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             }
             return best;
           };
-          const startCell = nearestCell(startT.position);
+          const startFwd = new ct(0, 0, 1).applyQuaternion(startT.quaternion);
+          const startCell = nearestCell(startT.position, startFwd);
           if (null == startCell) return { error: "No road cell at the start" };
           const gatePts = [];
           const route = [
+            {
+              x: startT.position.x,
+              y: startT.position.y,
+              z: startT.position.z,
+            },
             {
               x: startCell.x * 20,
               y: startCell.y * 5 + 2.5,
@@ -14452,7 +14567,7 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
               route.push({ x: c.x * 20, y: c.y * 5 + 2.5, z: c.z * 20 });
           route.push({ x: finish.position.x, y: finish.position.y, z: finish.position.z });
           const fine = [];
-          const step = 4;
+          const step = q.step;
           for (let i = 0; i < route.length - 1; i++) {
             const a = route[i],
               b = route[i + 1];
@@ -14489,7 +14604,7 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             fine[i].tz = tz;
             fine[i].nx = -tz;
             fine[i].nz = tx;
-            fine[i].half = this.ptRacingHalfWidth(map, fine[i], -tz, tx);
+            fine[i].half = this.ptRacingHalfWidth(map, fine[i], -tz, tx, q.half);
             fine[i].x0 = fine[i].x;
             fine[i].z0 = fine[i].z;
             fine[i].off = 0;
@@ -14502,7 +14617,9 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
               z: +fine[i].z.toFixed(1),
             });
           const safety = Math.max(0, Math.min(12, Number(PT_CHEAT.safety) || 0));
-          for (let pass = 0; pass < 4; pass++) {
+          const passEnd = planStart + q.budget;
+          for (let pass = 0; pass < q.passes; pass++) {
+            if (pass > 0 && performance.now() > passEnd) break;
             for (let i = 1; i < fine.length - 1; i++) {
               const p = fine[i];
               if (p.pin) {
@@ -14511,9 +14628,13 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
                 p.z = p.z0;
                 continue;
               }
-              const maxOff = Math.max(0, Math.min(16, p.half - 1.3 - safety));
               const prev = fine[i - 1],
                 next = fine[i + 1];
+              // Keep the centerline on a steep ramp or loop.
+              const steep = Math.abs(next.y - prev.y) > 1.5;
+              const maxOff = steep
+                ? 0
+                : Math.max(0, Math.min(16, p.half - 1.3 - safety));
               let bestOff = 0,
                 bestCost = Infinity;
               for (let off = -maxOff; off <= maxOff; off += 1) {
@@ -14541,10 +14662,10 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             fine[i].s = dist;
           }
           const agg = Math.max(0, Math.min(100, Number(PT_CHEAT.aggression) || 0)) / 100;
-          const aLat = 11 + 20 * agg;
-          const aAcc = 5 + 6 * agg;
-          const aBrake = 15 + 10 * agg;
-          const vTop = 105 + 55 * agg;
+          const aLat = 8 + 7 * agg;
+          const aAcc = 4 + 4 * agg;
+          const aBrake = 10 + 8 * agg;
+          const vTop = 90 + 40 * agg;
           for (let i = 0; i < fine.length; i++) {
             const a = fine[Math.max(0, i - 1)],
               b = fine[i],
@@ -14556,7 +14677,18 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
               (b.x - a.x) * (c.z - a.z) - (b.z - a.z) * (c.x - a.x),
             );
             const k = ab > 0 && bc > 0 && ac > 0 ? (2 * area) / (ab * bc * ac) : 0;
-            const v = k > 0.0001 ? Math.sqrt(aLat / k) * 3.6 : vTop;
+            let v = k > 0.0001 ? Math.sqrt(aLat / k) * 3.6 : vTop;
+            // A cusp or hairpin has almost no curvature, but the direction
+            // reverses. Cap the speed from the turn angle as well.
+            if (ab > 0.2 && bc > 0.2) {
+              const dot =
+                ((b.x - a.x) * (c.x - b.x) + (b.z - a.z) * (c.z - b.z)) /
+                (ab * bc);
+              const turnAngle = Math.acos(Math.max(-1, Math.min(1, dot)));
+              if (turnAngle > 2.2) v = Math.min(v, 18);
+              else if (turnAngle > 1.4) v = Math.min(v, 30);
+              else if (turnAngle > 0.9) v = Math.min(v, 55);
+            }
             b.v = Math.max(12, Math.min(vTop, v));
           }
           for (let i = fine.length - 2; i >= 0; i--) {
@@ -14600,14 +14732,53 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             if (here.y < prev.y - 2)
               markers.push({ type: "jump", i: i, x: here.x, y: here.y, z: here.z });
           }
-          return {
+          const n = fine.length;
+          const px = new Float64Array(n);
+          const py = new Float64Array(n);
+          const pz = new Float64Array(n);
+          const pv = new Float32Array(n);
+          const ps = new Float64Array(n);
+          const rem = new Float64Array(n);
+          for (let i = 0; i < n; i++) {
+            const p = fine[i];
+            px[i] = p.x;
+            py[i] = p.y;
+            pz[i] = p.z;
+            pv[i] = p.v;
+            ps[i] = p.s;
+          }
+          for (let i = n - 2; i >= 0; i--) {
+            const ds = ps[i + 1] - ps[i];
+            const v = Math.max(4, (pv[i] + pv[i + 1]) / 2) / 3.6;
+            rem[i] = rem[i + 1] + ds / v;
+          }
+          const planMs = Math.max(0, performance.now() - planStart);
+          const built = {
             points: fine,
             totalTime: time,
             total: total,
             gates: gatePts,
             markers: markers,
             alt: alt,
+            quality: quality,
+            planMs: planMs,
+            px: px,
+            py: py,
+            pz: pz,
+            pv: pv,
+            ps: ps,
+            rem: rem,
           };
+          PT_CHEAT.planMs = planMs;
+          PT_CHEAT.planCount = (PT_CHEAT.planCount || 0) + 1;
+          PT_CHEAT.planWorst = Math.max(PT_CHEAT.planWorst || 0, planMs);
+          PT_CHEAT.planAvg = PT_CHEAT.planAvg
+            ? PT_CHEAT.planAvg * 0.7 + planMs * 0.3
+            : planMs;
+          if (PT_LINE_CACHE.size >= 8)
+            PT_LINE_CACHE.delete(PT_LINE_CACHE.keys().next().value);
+          PT_LINE_CACHE.set(cacheKey, built);
+          return built;
         }
         ptRacingControls(up, down, left, right) {
           const c = Rs(this, gs, "f");
@@ -14618,10 +14789,46 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
           c.right = !!right;
         }
         ptRacingDrive() {
-          if (!PT_CHEAT.noClip)
-            this.setNoCollisions(
-              !!(PT_CHEAT.autoNoCollisions || PT_CHEAT.noCollisions),
-            );
+          const now = performance.now();
+          // The physics loop runs at 1000 Hz. The controller only needs 60 Hz.
+          if (now - (this.ptCtrlAt || 0) < 16) return;
+          this.ptCtrlAt = now;
+          this.ptRacingDriveBody();
+          if (this.ptDidPlan) {
+            this.ptPlanFrames = 0;
+            PT_CHEAT.planPerFrame = 0;
+            return;
+          }
+          this.ptPlanFrames = (this.ptPlanFrames || 0) + 1;
+          if (this.ptLine)
+            PT_CHEAT.planPerFrame = this.ptLine.planMs / this.ptPlanFrames;
+          const ms = performance.now() - now;
+          this.ptCtrlMs = ms;
+          PT_CHEAT.ctrlMs = ms;
+          const ring = this.ptCtrlRing || (this.ptCtrlRing = new Float64Array(90));
+          const pos = this.ptCtrlPos || 0;
+          ring[pos] = ms;
+          this.ptCtrlPos = (pos + 1) % ring.length;
+          if (this.ptCtrlPos % 15 === 0) {
+            let sum = 0,
+              worst = 0;
+            for (let i = 0; i < ring.length; i++) {
+              sum += ring[i];
+              if (ring[i] > worst) worst = ring[i];
+            }
+            PT_CHEAT.ctrlAvg = sum / ring.length;
+            PT_CHEAT.ctrlWorst = worst;
+          }
+        }
+        ptRacingDriveBody() {
+          this.ptDidPlan = false;
+          if (!PT_CHEAT.noClip) {
+            const want = !!(PT_CHEAT.autoNoCollisions || PT_CHEAT.noCollisions);
+            if (this.ptNoCol !== want) {
+              this.setNoCollisions(want);
+              this.ptNoCol = want;
+            }
+          }
           const track = Rs(this, hs, "f");
           if (null == track) return;
           const settings = PT_CHEAT;
@@ -14630,8 +14837,11 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             ":" +
             (settings.safety || 0) +
             ":" +
-            (settings.useJumps ? 1 : 0);
+            (settings.useJumps ? 1 : 0) +
+            ":" +
+            (PT_QUALITY[settings.quality] ? settings.quality : "medium");
           if (this.ptLineTrack !== track || this.ptLineKey !== key) {
+            this.ptDidPlan = true;
             this.ptLineTrack = track;
             this.ptLineKey = key;
             this.ptLine = null;
@@ -14643,13 +14853,16 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             this.ptLineOff = 0;
             this.ptLineFlip = 0;
             this.ptLineSpeedInt = 0;
+            PT_CHEAT.planCache = false;
             try {
               const built = this.ptRacingBuild();
               if (built && built.error) this.ptLineError = built.error;
               else this.ptLine = built;
             } catch (e) {
-              this.ptLineError = "Track data error: " + (e && e.message ? e.message : e);
+              this.ptLineError =
+                "Track data error: " + (e && e.message ? e.message : e);
             }
+            this.ptLineCacheHit = !!PT_CHEAT.planCache;
           }
           const line = this.ptLine;
           if (null == line) {
@@ -14659,13 +14872,17 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             this.ptRacingPost();
             return;
           }
-          const pts = line.points;
+          const n = line.px.length;
           const pos = this.getPosition();
           const speed = this.getSpeedKmh();
-          const up = new ct(0, 1, 0).applyQuaternion(this.getQuaternion());
+          const quat = this.getQuaternion();
+          const up = (this.ptUp || (this.ptUp = new ct(0, 1, 0)))
+            .set(0, 1, 0)
+            .applyQuaternion(quat);
           const flipped = up.y < 0.3;
+          this.ptUpY = up.y;
           this.ptLineFlip = flipped ? (this.ptLineFlip || 0) + 1 : 0;
-          if (this.ptLineFlip > 90) {
+          if (this.ptLineFlip > 600) {
             this.ptLineError = "Car is flipped. Press R to restart.";
             this.ptRacingControls(false, false, false, false);
             this.ptRacingPost();
@@ -14676,25 +14893,27 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             this.ptRacingPost();
             return;
           }
-          let idx = this.ptLineIndex || 0;
+          let idx = Math.min(this.ptLineIndex || 0, n - 1);
           let best = Infinity,
             bestIdx = idx;
           const from = Math.max(0, idx - 10),
-            to = Math.min(pts.length - 1, idx + 90);
+            to = Math.min(n - 1, idx + 60);
           for (let i = from; i <= to; i++) {
-            const d =
-              Math.hypot(pts[i].x - pos.x, pts[i].z - pos.z) +
-              Math.abs(pts[i].y - pos.y) * 0.3;
+            const dx = line.px[i] - pos.x,
+              dy = (line.py[i] - pos.y) * 0.3,
+              dz = line.pz[i] - pos.z;
+            const d = dx * dx + dy * dy + dz * dz;
             if (d < best) {
               best = d;
               bestIdx = i;
             }
           }
-          if (best > 22) {
-            for (let i = 0; i < pts.length; i++) {
-              const d =
-                Math.hypot(pts[i].x - pos.x, pts[i].z - pos.z) +
-                Math.abs(pts[i].y - pos.y) * 0.3;
+          if (best > 484) {
+            for (let i = 0; i < n; i++) {
+              const dx = line.px[i] - pos.x,
+                dy = (line.py[i] - pos.y) * 0.3,
+                dz = line.pz[i] - pos.z;
+              const d = dx * dx + dy * dy + dz * dz;
               if (d < best) {
                 best = d;
                 bestIdx = i;
@@ -14702,7 +14921,7 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             }
           }
           this.ptLineIndex = bestIdx;
-          if (best > 60) {
+          if (best > 3600) {
             this.ptRacingControls(false, true, false, false);
             this.ptLineTargetSpeed = 0;
             this.ptLineRemain = 0;
@@ -14713,39 +14932,60 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             6,
             Math.min(40, Number(settings.lookahead || 14) + speed * 0.12),
           );
-          let ti = bestIdx,
-            acc = 0;
-          while (ti < pts.length - 1 && acc < look) {
-            acc += Math.hypot(pts[ti + 1].x - pts[ti].x, pts[ti + 1].z - pts[ti].z);
-            ti++;
-          }
-          const target = pts[Math.min(ti, pts.length - 1)];
-          this.ptTarget = { x: target.x, y: target.y, z: target.z };
-          const local = new ct(
-            target.x - pos.x,
-            0,
-            target.z - pos.z,
-          ).applyQuaternion(this.getQuaternion().invert());
-          let angle = Math.atan2(local.x, local.z);
-          let targetSpeed = pts[bestIdx].v;
-          for (let i = bestIdx; i <= ti; i++)
-            if (pts[i].v < targetSpeed) targetSpeed = pts[i].v;
-          const vel = Rs(this, cs, "m", ks).call(this);
-          const vLocal = new ct(vel.x, vel.y, vel.z).applyQuaternion(
-            this.getQuaternion().invert(),
-          );
-          const slip = Math.atan2(vLocal.x, Math.abs(vLocal.z) + 0.001);
+          let ti = bestIdx;
+          const s0 = line.ps[bestIdx];
+          while (ti < n - 1 && line.ps[ti + 1] - s0 < look) ti++;
+          const tx = line.px[ti],
+            ty = line.py[ti],
+            tz = line.pz[ti];
+          this.ptTarget = this.ptTarget || { x: 0, y: 0, z: 0 };
+          this.ptTarget.x = tx;
+          this.ptTarget.y = ty;
+          this.ptTarget.z = tz;
+          const fwd = (this.ptFwd || (this.ptFwd = new ct(0, 0, 1)))
+            .set(0, 0, 1)
+            .applyQuaternion(quat);
+          const yaw = Math.atan2(fwd.x, fwd.z);
+          let angle = Math.atan2(tx - pos.x, tz - pos.z) - yaw;
+          angle = Math.atan2(Math.sin(angle), Math.cos(angle));
+          // Look two seconds ahead for the next speed limit, so the car
+          // brakes before a corner and not in it.
+          const brakeLook = Math.max(look, (speed / 3.6) * 2);
+          let si = bestIdx;
+          while (si < n - 1 && line.ps[si + 1] - s0 < brakeLook) si++;
+          let targetSpeed = line.pv[bestIdx];
+          for (let i = bestIdx; i <= si; i++)
+            if (line.pv[i] < targetSpeed) targetSpeed = line.pv[i];
+          // A hard heading error means a tight corner. Slow down more than the
+          // line profile asks for, so the car does not run wide.
+          const absAngle = Math.abs(angle);
+          if (absAngle > 0.8) targetSpeed = Math.min(targetSpeed, 38);
+          else if (absAngle > 0.45) targetSpeed = Math.min(targetSpeed, 55);
+          else if (absAngle > 0.22) targetSpeed = Math.min(targetSpeed, 80);
+          let slip = 0;
           let slide = false;
-          if (speed > 15 && Math.abs(slip) > 0.4) {
-            slide = true;
-            targetSpeed = Math.min(targetSpeed, 55);
+          if (speed > 15) {
+            const vel = Rs(this, cs, "m", ks).call(this);
+            const right = (this.ptRight || (this.ptRight = new ct(1, 0, 0)))
+              .set(1, 0, 0)
+              .applyQuaternion(quat);
+            slip = Math.atan2(
+              vel.x * right.x + vel.y * right.y + vel.z * right.z,
+              Math.abs(vel.x * fwd.x + vel.y * fwd.y + vel.z * fwd.z) + 0.001,
+            );
+            if (Math.abs(slip) > 0.4) {
+              slide = true;
+              targetSpeed = Math.min(targetSpeed, 55);
+            }
           }
+          this.ptAngle = angle;
+          this.ptSel = bestIdx;
           const map = track.getRoadCellMap();
           const cy = Math.round((pos.y - 2.5) / 5);
           const cx = Math.round(pos.x / 20),
             cz = Math.round(pos.z / 20);
           const onRoad = null == map ? false : map.has(cx + "," + cy + "," + cz);
-          const onLine = best < 10;
+          const onLine = best < 100;
           this.ptLineOnRoad = onRoad || onLine;
           const atStart = bestIdx < 20 && speed < 20;
           if (atStart) {
@@ -14759,7 +14999,7 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
           }
           if (
             !atStart &&
-            (this.ptLineOff > 1000 || this.ptLineStuck > 1500) &&
+            (this.ptLineOff > 400 || this.ptLineStuck > 120) &&
             this.ptLineReverse <= 0
           ) {
             this.ptLineReverse = 70;
@@ -14769,7 +15009,8 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
           }
           if (this.ptLineReverse > 0) {
             this.ptLineReverse--;
-            this.ptRacingControls(false, true, angle > 0, angle < 0);
+            // In reverse the nose turns the other way.
+            this.ptRacingControls(false, true, angle < 0, angle > 0);
             this.ptLineTargetSpeed = 0;
             this.ptLineRemain = 0;
             this.ptRacingPost();
@@ -14787,35 +15028,61 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
             throttle = false;
             brake = speed > 35;
           }
-          let left = angle < -0.025,
-            right = angle > 0.025;
-          if (bestIdx < 8 && speed < 18) {
+          // Positive angle is to the left of the car.
+          let left = angle > 0.025,
+            right = angle < -0.025;
+          if (bestIdx < 4 && speed < 6) {
             left = false;
             right = false;
           }
           if (slide) {
-            left = slip > 0;
-            right = slip < 0;
+            left = slip < 0;
+            right = slip > 0;
           }
           if (brake) throttle = false;
           this.ptRacingControls(throttle, brake, left, right);
           this.ptLineTargetSpeed = targetSpeed;
-          let remain = 0;
-          for (let i = bestIdx; i < pts.length - 1; i++) {
-            const ds = pts[i + 1].s - pts[i].s;
-            const v = Math.max(5, (pts[i + 1].v + pts[i].v) / 2) / 3.6;
-            remain += ds / v;
-          }
-          this.ptLineRemain = remain;
+          this.ptLineRemain = line.rem[bestIdx];
           this.ptRacingPost();
         }
         ptRacingPost() {
           if (null == PT_CHEAT.port) return;
-          const frames = this.getTime().numberOfFrames;
-          if (frames % 10 !== 0) return;
+          // Do not report a plan tick as a slow control tick.
+          if (this.ptDidPlan) return;
+          // The overlay only needs about 15 updates per second.
+          const now = performance.now();
+          if (now - (this.ptPostAt || 0) < 66) return;
+          this.ptPostAt = now;
           const track = Rs(this, hs, "f");
           const line = this.ptLine;
           const car = this.getPosition();
+          if (line && this.ptLineInfoLine !== line) {
+            this.ptLineInfoLine = line;
+            PT_CHEAT.port.postMessage({
+              messageType: 114,
+              markers: line.markers,
+              checkpoints: line.gates,
+              alt: line.alt,
+              total: line.total,
+              lapTime: +line.totalTime.toFixed(1),
+              lineTotal: line.points.length,
+              quality: line.quality,
+              planMs: +line.planMs.toFixed(2),
+            });
+          }
+          const prof = {
+            planMs: this.ptLineCacheHit ? 0 : line ? +line.planMs.toFixed(2) : 0,
+            buildMs: line ? +line.planMs.toFixed(2) : 0,
+            planPerFrame: +(PT_CHEAT.planPerFrame || 0).toFixed(3),
+            planAvg: +(PT_CHEAT.planAvg || 0).toFixed(2),
+            planWorst: +(PT_CHEAT.planWorst || 0).toFixed(2),
+            planCount: PT_CHEAT.planCount || 0,
+            cache: !!this.ptLineCacheHit,
+            quality: line ? line.quality : PT_CHEAT.quality || "medium",
+            ctrlMs: +(PT_CHEAT.ctrlMs || 0).toFixed(3),
+            ctrlAvg: +(PT_CHEAT.ctrlAvg || 0).toFixed(3),
+            ctrlWorst: +(PT_CHEAT.ctrlWorst || 0).toFixed(3),
+          };
           const out = {
             messageType: 110,
             car: { x: car.x, y: car.y, z: car.z },
@@ -14834,23 +15101,35 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
               : null,
             lineIndex: this.ptLineIndex || 0,
             lineTotal: line ? line.points.length : 0,
-            markers: line ? line.markers : [],
-            checkpoints: line ? line.gates : [],
-            alt: line ? line.alt : [],
+            head: line
+              ? { x: line.px[0], y: line.py[0], z: line.pz[0] }
+              : null,
+            up: +(this.ptUpY || 0).toFixed(2),
+            ang: +(this.ptAngle || 0).toFixed(2),
+            sel: this.ptSel || 0,
+            prof: prof,
             path: [],
           };
           if (line) {
-            const pts = line.points;
-            const idx = Math.min(this.ptLineIndex || 0, pts.length - 1);
-            const end = Math.min(pts.length, idx + 140);
-            for (let i = idx; i < end; i++)
-              out.path.push({
-                x: +pts[i].x.toFixed(2),
-                y: +pts[i].y.toFixed(2),
-                z: +pts[i].z.toFixed(2),
-                v: Math.round(pts[i].v),
-                s: +pts[i].s.toFixed(1),
-              });
+            const px = line.px,
+              py = line.py,
+              pz = line.pz,
+              pv = line.pv,
+              ps = line.ps;
+            const idx = Math.min(this.ptLineIndex || 0, px.length - 1);
+            const end = Math.min(px.length, idx + 140);
+            const arr = this.ptOutPath || (this.ptOutPath = []);
+            let k = 0;
+            for (let i = idx; i < end; i++, k++) {
+              const p = arr[k] || (arr[k] = {});
+              p.x = +px[i].toFixed(2);
+              p.y = +py[i].toFixed(2);
+              p.z = +pz[i].toFixed(2);
+              p.v = Math.round(pv[i]);
+              p.s = +ps[i].toFixed(1);
+            }
+            arr.length = k;
+            out.path = arr;
           }
           PT_CHEAT.port.postMessage(out);
         }
@@ -15153,6 +15432,7 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
           body.setCollisionFlags(on ? 4 : 0);
           body.activate();
           this.setGravity(on ? 0 : -9.82);
+          this.ptNoCol = !!on;
         }
         getWheelPosition(t) {
           const e = Rs(this, us, "f").getWheelTransformWS(t).getOrigin();
@@ -16764,6 +17044,10 @@ const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravit
                 PT_CHEAT.useJumps = !!t.data.useJumps;
                 PT_CHEAT.useBoosts = !!t.data.useBoosts;
                 PT_CHEAT.autoNoCollisions = !!t.data.noCollisions;
+                PT_CHEAT.quality =
+                  t.data.quality === "low" || t.data.quality === "high"
+                    ? t.data.quality
+                    : "medium";
                 break;
             }
           }

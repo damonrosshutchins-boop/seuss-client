@@ -180,7 +180,7 @@
   if (window.WebGLRenderingContext) hookGL(WebGLRenderingContext.prototype);
   if (window.WebGL2RenderingContext) hookGL(WebGL2RenderingContext.prototype);
 
-  const telemetry = { car: null, path: null };
+  const telemetry = { car: null, path: null, line: null };
   const pathCanvas = document.createElement("canvas");
   pathCanvas.id = "pt-path";
   document.body.appendChild(pathCanvas);
@@ -228,6 +228,9 @@
           if (data && data.messageType === 110) {
             telemetry.path = data;
             telemetry.path.at = Date.now();
+          } else if (data && data.messageType === 114) {
+            telemetry.line = data;
+            telemetry.line.at = Date.now();
           } else if (data && data.messageType === 111) {
             telemetry.debug = data;
             if (!data.path) telemetry.path = null;
@@ -274,6 +277,7 @@
       lookahead: state.auto.lookahead,
       useJumps: state.auto.useJumps,
       noCollisions: !!state.auto.noCollisions,
+      quality: state.auto.quality,
     });
   }
 
@@ -294,6 +298,7 @@
       lookahead: 14,
       useJumps: true,
       noCollisions: false,
+      quality: "medium",
     },
     overlay: {
       on: true,
@@ -308,6 +313,7 @@
       checkpoints: true,
       alt: true,
       predicted: true,
+      profiler: false,
     },
     sky: "day",
     hue: 0,
@@ -345,6 +351,8 @@
         state.auto.useJumps = saved.auto.useJumps;
       if (typeof saved.auto.noCollisions === "boolean")
         state.auto.noCollisions = saved.auto.noCollisions;
+      if (["low", "medium", "high"].includes(saved.auto.quality))
+        state.auto.quality = saved.auto.quality;
     }
     if (saved.overlay && typeof saved.overlay === "object") {
       const o = saved.overlay;
@@ -356,6 +364,7 @@
         "checkpoints",
         "alt",
         "predicted",
+        "profiler",
       ])
         if (typeof o[key] === "boolean") state.overlay[key] = o[key];
       if (Number.isFinite(o.mode)) state.overlay.mode = Math.max(0, Math.min(2, o.mode));
@@ -611,6 +620,7 @@
         lookahead: state.auto.lookahead,
         useJumps: state.auto.useJumps,
         noCollisions: !!state.auto.noCollisions,
+        quality: state.auto.quality,
       });
     }
   }, 700);
@@ -726,6 +736,29 @@
   }
 
   function makeAutoDriveControls(box) {
+    const qualityRow = document.createElement("label");
+    qualityRow.className = "pt-auto-row";
+    const qualityName = document.createElement("span");
+    qualityName.textContent = "Quality";
+    const quality = document.createElement("select");
+    quality.className = "pt-select";
+    for (const value of ["low", "medium", "high"]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = value.charAt(0).toUpperCase() + value.slice(1);
+      option.selected = state.auto.quality === value;
+      quality.appendChild(option);
+    }
+    quality.addEventListener("change", () => {
+      state.auto.quality = ["low", "medium", "high"].includes(quality.value)
+        ? quality.value
+        : "medium";
+      save();
+      sendAutoSettings();
+      toast("Auto Drive quality: " + state.auto.quality);
+    });
+    qualityRow.append(qualityName, quality);
+    box.append(qualityRow);
     const row = (key, label, min, max, step, unit) => {
       const wrap = document.createElement("label");
       wrap.className = "pt-auto-row";
@@ -784,7 +817,7 @@
     const note = document.createElement("div");
     note.className = "pt-auto-note";
     note.textContent =
-      "No boost pads in this game. In Moon Gravity, W and S push forward and back. Press V to toggle; any driving key cancels.";
+      "Quality trades line accuracy for speed: low is fastest, high is smoothest. No boost pads in this game. In Moon Gravity, W and S push forward and back. Press V to toggle; any driving key cancels.";
     box.append(note);
   }
 
@@ -1173,6 +1206,19 @@
           return;
         }
       }
+      if (!state.open && event.code === "KeyL") {
+        const tag = event.target && event.target.tagName;
+        if (tag !== "INPUT" && tag !== "TEXTAREA") {
+          event.preventDefault();
+          state.overlay.profiler = !state.overlay.profiler;
+          save();
+          renderPanels();
+          toast(
+            state.overlay.profiler ? "Profiler on" : "Profiler off",
+          );
+          return;
+        }
+      }
       if (!state.open && event.code === "KeyP") {
         const tag = event.target && event.target.tagName;
         if (tag !== "INPUT" && tag !== "TEXTAREA") {
@@ -1348,11 +1394,12 @@
       checkRow("Checkpoints", "checkpoints"),
       checkRow("Alternative path", "alt"),
       checkRow("Predicted path", "predicted"),
+      checkRow("Profiler (L)", "profiler"),
     );
     const note = document.createElement("div");
     note.className = "pt-auto-note";
     note.textContent =
-      "O shows or hides the overlay. P cycles the display mode. The line uses the game camera, so it needs no extra 3D objects.";
+      "O shows or hides the overlay. P cycles the display mode. L shows or hides the plan and control timings. The line uses the game camera, so it needs no extra 3D objects.";
     box.append(note);
   }
 
@@ -1384,6 +1431,30 @@
     return out;
   }
 
+  function drawProfiler(ctx, prof) {
+    const build = Number(prof.buildMs ?? prof.planMs ?? 0);
+    const lines = [
+      "quality " + String(prof.quality || "medium") + (prof.cache ? "  cache hit" : "  new plan " + build.toFixed(2) + " ms"),
+      "plan/frame " + Number(prof.planPerFrame || 0).toFixed(3) + " ms   worst " + Number(prof.planWorst || build).toFixed(2) + " ms",
+      "control " + Number(prof.ctrlMs || 0).toFixed(3) + " ms   avg " + Number(prof.ctrlAvg || 0).toFixed(3) + "   worst " + Number(prof.ctrlWorst || 0).toFixed(3),
+    ];
+    const bw = 340,
+      bh = 24 + lines.length * 16;
+    const bx = 12,
+      by = Math.max(12, innerHeight - 74 - bh);
+    ctx.fillStyle = "rgba(8,10,20,0.76)";
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.strokeStyle = "rgba(34,211,238,0.45)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+    ctx.font = "600 11px Segoe UI, system-ui, sans-serif";
+    ctx.fillStyle = "#22d3ee";
+    ctx.fillText("PROFILER", bx + 10, by + 16);
+    ctx.font = "11px Consolas, ui-monospace, monospace";
+    ctx.fillStyle = "rgba(255,255,255,0.86)";
+    for (let i = 0; i < lines.length; i++) ctx.fillText(lines[i], bx + 10, by + 33 + i * 16);
+  }
+
   function drawPath() {
     requestAnimationFrame(drawPath);
     const ctx = pathCanvas.getContext("2d");
@@ -1400,13 +1471,19 @@
     }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    if (!state.on.autoDrive || !state.overlay.on) return;
-    const drive = telemetry.path;
-    if (!drive || Date.now() - drive.at > 1500) return;
     const o = state.overlay;
+    const drive = telemetry.path;
+    const fresh = drive && Date.now() - drive.at < 1500;
+    if (o.profiler && fresh && drive.prof) drawProfiler(ctx, drive.prof);
+    if (!state.on.autoDrive || !o.on) return;
+    if (!fresh) return;
     const mode = Math.max(0, Math.min(2, o.mode | 0));
     const full = mode >= 2;
     const showMarks = mode >= 1;
+    const meta = telemetry.line;
+    const markers = (meta && meta.markers) || drive.markers || [];
+    const checkpoints = (meta && meta.checkpoints) || drive.checkpoints || [];
+    const altPath = (meta && meta.alt) || drive.alt || [];
     const panel = (title, lines, bad) => {
       const bw = 250,
         bh = 24 + lines.length * 16;
@@ -1457,14 +1534,14 @@
       min = 0;
       max = 1;
     }
-    if (full && o.alt && Array.isArray(drive.alt) && drive.alt.length > 1) {
+    if (full && o.alt && Array.isArray(altPath) && altPath.length > 1) {
       ctx.save();
       ctx.setLineDash([4, 6]);
       ctx.strokeStyle = "rgba(180,190,210,0.32)";
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       let altStarted = false;
-      for (const p of drive.alt) {
+      for (const p of altPath) {
         const pt = projectPoint(p.x, p.y + 0.2, p.z);
         if (!pt) {
           altStarted = false;
@@ -1530,7 +1607,7 @@
         ctx.fillText("TARGET", t.x + 10, t.y + 3);
       }
     }
-    if (showMarks && o.markers && Array.isArray(drive.markers)) {
+    if (showMarks && o.markers && Array.isArray(markers)) {
       const colors = {
         brake: "#ff4d4d",
         apex: "#ffffff",
@@ -1538,7 +1615,7 @@
         jump: "#22d3ee",
         boost: "#a78bfa",
       };
-      for (const m of drive.markers) {
+      for (const m of markers) {
         if (!m || m.i < lineIndex || m.i > lineIndex + 160) continue;
         const pt = projectPoint(m.x, m.y + 0.35, m.z);
         if (!pt) continue;
@@ -1566,8 +1643,8 @@
         }
       }
     }
-    if (showMarks && o.checkpoints && Array.isArray(drive.checkpoints)) {
-      for (const c of drive.checkpoints) {
+    if (showMarks && o.checkpoints && Array.isArray(checkpoints)) {
+      for (const c of checkpoints) {
         const pt = projectPoint(c.x, (c.y || 0) + 1.2, c.z);
         if (!pt) continue;
         const next = c.index === (drive.index || 0);
@@ -1615,7 +1692,7 @@
     const lap = Number(drive.lapTime) || 0;
     const remaining = Number(drive.remaining) || 0;
     let nextBrake = null;
-    for (const m of drive.markers || [])
+    for (const m of markers)
       if (m.type === "brake" && m.i >= lineIndex) {
         nextBrake = m;
         break;
