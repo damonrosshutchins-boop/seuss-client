@@ -48,7 +48,7 @@ The GUI follows the Meteor Client layout:
 
 | Module | What it does |
 | --- | --- |
-| Auto Drive | Builds a racing line through every checkpoint and follows it. Toggle key V. Has quality, aggression, wall margin, lookahead, jumps and No collisions settings. |
+| Auto Drive | Builds a racing line through every checkpoint and follows it. Toggle key V. Has quality, aggression, wall margin, lookahead and jumps settings. It keeps normal collisions so the car stays on the road. |
 | Speed | Multiplies the engine force (1x to 8x). Auto Drive uses the base force. |
 | Auto Checkpoint | Teleports through every checkpoint and then the finish line. |
 | Instant Finish | Jumps through all checkpoints and finishes the run. |
@@ -73,7 +73,7 @@ Auto Drive plans one line for the whole track: start, every checkpoint in order,
 
 A pure-pursuit controller follows the line with a speed-dependent lookahead. A PI loop sets throttle and brake. The controller counter-steers when the car slides, reverses when it is stuck, and sends a clear error to the overlay when the track data cannot be read or the car flips. The speed module is ignored while Auto Drive is on.
 
-The game steps physics at 1000 Hz. The controller only runs at 60 Hz and the overlay path is sent at 15 Hz. A* uses a binary heap. Jump directions are built once, jumps are only tried at the edge of the road, and ray results are cached. The line is stored in typed arrays, distances are squared, the remaining time is a suffix array, and the control loop reuses its vectors. A track line is cached by track and settings, so a second plan on the same track is free.
+The game steps physics at 1000 Hz. The controller only runs at 60 Hz and the overlay path is sent at 15 Hz. A* uses a binary heap. Jump directions are built once, jumps are only tried at the edge of the road, and ray results are cached. The line is stored in typed arrays, distances are squared, the remaining time is a suffix array, and the control loop reuses its vectors. A track line is cached by track and settings. A second plan on the same track reuses the cached line instead of running the A* search again. The table shows first-plan times.
 
 The path overlay uses the game camera matrices and a 2D canvas. It adds no Three.js objects and creates no garbage per frame.
 
@@ -88,19 +88,19 @@ The path overlay uses the game camera matrices and a 2D canvas. It adds no Three
 
 The overlay settings are in the HUD tab. They cover the line width, opacity, distance ahead, palette, target, markers, checkpoints, alternative path, predicted path, profiler and the three display modes. The browser saves them. O shows or hides the overlay; P changes the mode; L shows or hides the profiler.
 
-Settings in the Auto Drive module: quality, aggression, wall margin, lookahead, use jumps, and **No collisions**. Quality has three levels:
+Settings in the Auto Drive module: quality, aggression, wall margin, lookahead and use jumps. Quality has three levels:
 
 | Quality | Line points on track 0 | Plan time, this machine |
 | --- | --- | --- |
-| Low | 141 | 8.7 ms |
-| Medium | 244 | 14.3 ms |
-| High | 325 | 25.9 ms |
+| Low | 141 | 7.7 ms |
+| Medium | 244 | 12.4 ms |
+| High | 325 | 27.1 ms |
 
-The control loop averaged 0.23 to 0.26 ms per 60 Hz tick, with a worst case of 0.9 to 1.1 ms. These are headless SwiftShader numbers from `diag.png` runs; a real GPU run can differ.
+The control loop averaged 0.22 to 0.24 ms per 60 Hz tick in the first profiler snapshot. The worst spike was 2.2 ms on the high-quality run. These are headless SwiftShader numbers from `diag.png` runs; a real GPU run can differ.
 
-No collisions lets the car pass through walls and gates. The car floats while it is on, so it can miss the road.
+Auto Drive turns collisions back on while it drives. A floating car cannot start on the road or follow the line. The separate No Collisions module still works when Auto Drive is off.
 
-**Known limit:** Auto Drive is not yet a clean lap bot. The headless test reaches checkpoint 1 on track 0, then drives under an elevated section and flips. Tracks 1 and 2 have hairpins that the controller cannot hold, and it stalls there. The line, the speed profile, the overlay and the profiler work. The lap result is still open. `diag.png` shows the overlay and the profiler. Plan times vary by a few ms between runs.
+**Known limit:** Auto Drive is not yet a clean lap bot. The all-track test did not finish any of the 13 tracks. The car still drives under the line at elevated sections, and the controller still flips or stalls there. The reverse rescue still runs, so there are no clean times. A road-height gate crossing, a gate speed cap, a short gate lookahead, a global slow cap and a longer reverse were tried and removed because they did not produce a finish. The start is slow and stable: the car starts on the road and does not flip at the start gate. The line, the speed profile, the overlay and the profiler work. The lap result is still open. `diag.png` shows the overlay and the profiler. Plan times vary by a few ms between runs.
 
 ## Custom car
 

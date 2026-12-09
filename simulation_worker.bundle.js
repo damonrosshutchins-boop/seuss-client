@@ -1,4 +1,8 @@
-const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, noClip: false, noCollisions: false, autoNoCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0 };
+const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, noClip: false, noCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0 };
+
+// Hold the car at a safe speed while it leaves the start gate.
+const PT_START_POINTS = 12;
+const PT_START_SPEED = 30;
 
 // Quality trades planner work for speed. Low also widens the sample spacing.
 const PT_QUALITY = {
@@ -14488,11 +14492,9 @@ function ptHeapPop(heap) {
         ptRacingDriveBody() {
           this.ptDidPlan = false;
           if (!PT_CHEAT.noClip) {
-            const want = !!(PT_CHEAT.autoNoCollisions || PT_CHEAT.noCollisions);
-            if (this.ptNoCol !== want) {
-              this.setNoCollisions(want);
-              this.ptNoCol = want;
-            }
+            // Auto Drive must use normal collisions. A floating car cannot
+            // start on the road or follow the line.
+            if (this.ptNoCol !== false) this.setNoCollisions(false);
           }
           const track = Rs(this, hs, "f");
           if (null == track) return;
@@ -14626,6 +14628,10 @@ function ptHeapPop(heap) {
           if (absAngle > 0.8) targetSpeed = Math.min(targetSpeed, 38);
           else if (absAngle > 0.45) targetSpeed = Math.min(targetSpeed, 55);
           else if (absAngle > 0.22) targetSpeed = Math.min(targetSpeed, 80);
+          // The start gate sits on a raised ramp on some tracks. A slow entry
+          // keeps the car on the road when it drops off the gate.
+          if (bestIdx < PT_START_POINTS)
+            targetSpeed = Math.min(targetSpeed, PT_START_SPEED);
           let slip = 0;
           let slide = false;
           if (speed > 15) {
@@ -16450,7 +16456,6 @@ function ptHeapPop(heap) {
                 PT_CHEAT.safety = Math.max(0, Math.min(12, Number(t.data.safety) || 0));
                 PT_CHEAT.lookahead = Math.max(6, Math.min(40, Number(t.data.lookahead) || 14));
                 PT_CHEAT.useJumps = !!t.data.useJumps;
-                PT_CHEAT.autoNoCollisions = !!t.data.noCollisions;
                 PT_CHEAT.quality =
                   t.data.quality === "low" || t.data.quality === "high"
                     ? t.data.quality

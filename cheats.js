@@ -273,7 +273,6 @@
       safety: state.auto.safety,
       lookahead: state.auto.lookahead,
       useJumps: state.auto.useJumps,
-      noCollisions: !!state.auto.noCollisions,
       quality: state.auto.quality,
     });
   }
@@ -294,7 +293,6 @@
       safety: 4,
       lookahead: 14,
       useJumps: true,
-      noCollisions: false,
       quality: "medium",
     },
     overlay: {
@@ -346,8 +344,6 @@
         state.auto.lookahead = Math.max(6, Math.min(30, saved.auto.lookahead));
       if (typeof saved.auto.useJumps === "boolean")
         state.auto.useJumps = saved.auto.useJumps;
-      if (typeof saved.auto.noCollisions === "boolean")
-        state.auto.noCollisions = saved.auto.noCollisions;
       if (["low", "medium", "high"].includes(saved.auto.quality))
         state.auto.quality = saved.auto.quality;
     }
@@ -616,7 +612,6 @@
         safety: state.auto.safety,
         lookahead: state.auto.lookahead,
         useJumps: state.auto.useJumps,
-        noCollisions: !!state.auto.noCollisions,
         quality: state.auto.quality,
       });
     }
@@ -797,24 +792,10 @@
     text.textContent = "Use jumps and boosts";
     jumps.append(check, text);
     box.append(jumps);
-    const nc = document.createElement("label");
-    nc.className = "pt-auto-row pt-auto-check";
-    const ncCheck = document.createElement("input");
-    ncCheck.type = "checkbox";
-    ncCheck.checked = !!state.auto.noCollisions;
-    ncCheck.addEventListener("change", () => {
-      state.auto.noCollisions = ncCheck.checked;
-      save();
-      sendAutoSettings();
-    });
-    const ncText = document.createElement("span");
-    ncText.textContent = "No collisions";
-    nc.append(ncCheck, ncText);
-    box.append(nc);
     const note = document.createElement("div");
     note.className = "pt-auto-note";
     note.textContent =
-      "Quality trades line accuracy for speed: low is fastest, high is smoothest. No boost pads in this game. In Moon Gravity, W and S push forward and back. Press V to toggle; any driving key cancels.";
+      "Auto Drive keeps normal collisions so the car stays on the road. Quality trades line accuracy for speed: low is fastest, high is smoothest. No boost pads in this game. In Moon Gravity, W and S push forward and back. Press V to toggle; any driving key cancels.";
     box.append(note);
   }
 

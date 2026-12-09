@@ -7,11 +7,11 @@ const PROFILE = process.env.PT_PROFILE || "D:/Temp/pt-tracks";
 const URL = process.env.PT_URL || "http://127.0.0.1:8901/";
 const TRACK = Number(process.argv[2] || 0);
 const MAX_SECONDS = Number(process.argv[3] || 120);
-const USE_NC = process.env.PT_NC === "1";
 const QUALITY = process.env.PT_QUALITY || "medium";
 const AGG = Number(process.env.PT_AGG || 70);
 const SAFE = Number(process.env.PT_SAFE || 4);
 const LOOK = Number(process.env.PT_LOOK || 14);
+const START_WAIT = Number(process.env.PT_START_WAIT || 2500);
 const RESET_TEST = process.env.PT_RESET === "1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -126,7 +126,7 @@ await evalJs(
 );
 await evalJs(`window.SeussClient && window.SeussClient.setAutoDrive(true)`);
 await evalJs(
-  `window.SeussClient && window.SeussClient.setSettings({ aggression: ${AGG}, safety: ${SAFE}, lookahead: ${LOOK}, useJumps: true, noCollisions: ${USE_NC}, quality: "${QUALITY}" })`,
+  `window.SeussClient && window.SeussClient.setSettings({ aggression: ${AGG}, safety: ${SAFE}, lookahead: ${LOOK}, useJumps: true, quality: "${QUALITY}" })`,
 );
 await sleep(300);
 console.log(
@@ -157,7 +157,7 @@ const trackName = await evalJs(
 );
 console.log("track info:", info, trackName);
 await evalJs(`document.querySelector(".track-info .button.play")?.click()`);
-await sleep(2500);
+await sleep(START_WAIT);
 const diag = await evalJs(`(() => {
   const p = window.SeussClient?.telemetry.path;
   const c = window.SeussClient?.telemetry.car;
@@ -175,6 +175,7 @@ const diag = await evalJs(`(() => {
     line: p?.lineTotal ?? null,
     lineIndex: p?.lineIndex ?? null,
     pathFirst: p?.path?.slice(0, 4) ?? null,
+    startAlt: window.SeussClient?.telemetry.line?.alt?.slice(0, 5) ?? null,
     carQuat: c?.quaternion ?? null,
     prof: p?.prof ?? null,
     workers: window.__ptWorkers || 0,
@@ -300,7 +301,6 @@ const result = last
       total: last.total,
       line: last.line,
       quality: QUALITY,
-      noCollisions: USE_NC,
       prof: last.prof,
       lapTime: last.lapTime,
       targetSpeed: last.targetSpeed,
