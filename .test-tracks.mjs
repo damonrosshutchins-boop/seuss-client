@@ -13,6 +13,7 @@ const SAFE = Number(process.env.PT_SAFE || 4);
 const LOOK = Number(process.env.PT_LOOK || 14);
 const START_WAIT = Number(process.env.PT_START_WAIT || 2500);
 const RESET_TEST = process.env.PT_RESET === "1";
+const INSTANT = process.env.PT_INSTANT === "1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.rmSync(PROFILE, { recursive: true, force: true });
@@ -158,6 +159,8 @@ const trackName = await evalJs(
 console.log("track info:", info, trackName);
 await evalJs(`document.querySelector(".track-info .button.play")?.click()`);
 await sleep(START_WAIT);
+await evalJs(`window.SeussClient && (window.SeussClient.state.overlay.profiler = true)`);
+await sleep(300);
 const diag = await evalJs(`(() => {
   const p = window.SeussClient?.telemetry.path;
   const c = window.SeussClient?.telemetry.car;
@@ -181,6 +184,13 @@ const diag = await evalJs(`(() => {
     workers: window.__ptWorkers || 0,
     msgs: window.__ptMsgs || 0,
     canvases: [...document.querySelectorAll("canvas")].map((c) => c.id),
+    hudText: document.querySelector("#pt-hud")?.innerText ?? null,
+    hudStyle: (() => {
+      const h = document.querySelector("#pt-hud");
+      return h ? { left: h.style.left, top: h.style.top, transform: h.style.transform, opacity: h.style.opacity } : null;
+    })(),
+    fps: window.SeussClient?.getFps?.() ?? null,
+    runs: window.SeussClient?.getRuns?.() ?? null,
   };
 })()`);
 console.log("diag:", diag);
@@ -189,6 +199,64 @@ fs.writeFileSync("diag.png", Buffer.from(diagShot.data, "base64"));
 
 const started = await waitFor(`!!window.SeussClient?.telemetry.car?.hasStarted`, 30000);
 console.log("race started:", started);
+
+if (INSTANT) {
+  const layout = await evalJs(`(() => {
+    const c = window.SeussClient;
+    if (!c) return null;
+    c.state.hudLayout.x = 300;
+    c.state.hudLayout.y = 100;
+    c.state.hudLayout.scale = 1.2;
+    c.applyHudLayout();
+    const h = document.querySelector("#pt-hud");
+    return h ? { left: h.style.left, top: h.style.top, transform: h.style.transform, opacity: h.style.opacity } : null;
+  })()`);
+  console.log("LAYOUT " + JSON.stringify(layout));
+  const menu = await evalJs(`(() => {
+    const c = window.SeussClient;
+    c?.open();
+    [...document.querySelectorAll(".pt-tab")].find((b) => b.dataset.tab === "hud")?.click();
+    const text = document.querySelector("#pt-client")?.textContent || "";
+    return {
+      fps: text.includes("FPS Counter"),
+      layout: text.includes("HUD Layout"),
+      history: text.includes("Run History"),
+      move: text.includes("Move HUD"),
+      recent: text.includes("Recent runs"),
+    };
+  })()`);
+  console.log("MENU " + JSON.stringify(menu));
+  await sleep(300);
+  if (process.env.PT_MENU_SHOT) {
+    const menuShot = await send("Page.captureScreenshot", { format: "png" });
+    fs.writeFileSync(process.env.PT_MENU_SHOT, Buffer.from(menuShot.data, "base64"));
+  }
+  await evalJs(`window.SeussClient?.close()`);
+  const clamp = await evalJs(`(() => {
+    const c = window.SeussClient;
+    c.state.hudLayout.x = 99999;
+    c.state.hudLayout.y = 99999;
+    c.applyHudLayout();
+    const h = document.querySelector("#pt-hud");
+    const r = h.getBoundingClientRect();
+    return { left: h.style.left, top: h.style.top, right: Math.round(r.right), bottom: Math.round(r.bottom), w: innerWidth, h: innerHeight };
+  })()`);
+  console.log("CLAMP " + JSON.stringify(clamp));
+  await sleep(1000);
+  await evalJs(`window.SeussClient?.sendRaw({ messageType: 101 })`);
+  await sleep(2000);
+  const history = await evalJs(`(() => ({
+    runs: window.SeussClient?.getRuns?.() ?? null,
+    stored: (() => { try { return JSON.parse(localStorage.getItem("polytrack-client-runs-v1") || "null"); } catch { return null; } })(),
+    hud: document.querySelector("#pt-hud")?.innerText ?? "",
+    fps: window.SeussClient?.getFps?.() ?? null,
+  }))()`);
+  console.log("HISTORY " + JSON.stringify(history));
+  console.log("errors:", errors.slice(0, 8));
+  chrome.kill();
+  ws.close();
+  process.exit(0);
+}
 
 if (RESET_TEST) {
   await sleep(2000);

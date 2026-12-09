@@ -286,6 +286,10 @@
   };
   const ACCENTS = ["#913de2", "#22d3ee", "#f472b6", "#4ade80", "#f59e0b"];
   const SAVE_KEY = "polytrack-client-v1";
+  const RUNS_KEY = "polytrack-client-runs-v1";
+  const TRACK_KEY = "pt-current-track";
+  const MAX_RUNS = 30;
+  const FPS_SAMPLES = 600;
   const state = {
     speed: 2,
     auto: {
@@ -310,6 +314,13 @@
       predicted: true,
       profiler: false,
     },
+    hudLayout: {
+      x: 12,
+      y: 12,
+      scale: 1,
+      opacity: 0.92,
+      edit: false,
+    },
     sky: "day",
     hue: 0,
     accent: "#913de2",
@@ -325,6 +336,8 @@
       noClip: false,
       noCollisions: false,
       hud: true,
+      fps: true,
+      runHistory: true,
       rainbow: false,
     },
     open: false,
@@ -366,6 +379,15 @@
       if (Number.isFinite(o.ahead)) state.overlay.ahead = Math.max(40, Math.min(400, o.ahead));
       if (o.palette === "speed" || o.palette === "colorblind") state.overlay.palette = o.palette;
     }
+    if (saved.hudLayout && typeof saved.hudLayout === "object") {
+      const l = saved.hudLayout;
+      if (Number.isFinite(l.x)) state.hudLayout.x = Math.max(0, Math.min(5000, l.x));
+      if (Number.isFinite(l.y)) state.hudLayout.y = Math.max(0, Math.min(5000, l.y));
+      if (Number.isFinite(l.scale))
+        state.hudLayout.scale = Math.max(0.5, Math.min(2, l.scale));
+      if (Number.isFinite(l.opacity))
+        state.hudLayout.opacity = Math.max(0.2, Math.min(1, l.opacity));
+    }
     if (saved.on && typeof saved.on === "object") Object.assign(state.on, saved.on);
     if (typeof saved.sky === "string" && SKY[saved.sky]) state.sky = saved.sky;
     if (Number.isFinite(saved.hue)) state.hue = Math.max(0, Math.min(360, saved.hue));
@@ -388,12 +410,111 @@
           hue: state.hue,
           accent: state.accent,
           tab: state.tab,
+          hudLayout: state.hudLayout,
         }),
       );
     } catch {
       // Storage can be full or blocked. The menu still works.
     }
   };
+
+  // ---------- run history ----------
+  let currentTrack = "";
+  try {
+    currentTrack = String(localStorage.getItem(TRACK_KEY) || "").slice(0, 40);
+  } catch {
+    // Storage can be blocked. Use the default.
+  }
+  let runs = [];
+  try {
+    const stored = JSON.parse(localStorage.getItem(RUNS_KEY) || "[]");
+    if (Array.isArray(stored)) {
+      runs = stored
+        .filter((run) => run && Number.isFinite(run.time) && run.time > 0)
+        .slice(0, MAX_RUNS);
+    }
+  } catch {
+    // Bad history. Start empty.
+  }
+
+  function saveRuns() {
+    try {
+      localStorage.setItem(RUNS_KEY, JSON.stringify(runs));
+    } catch {
+      // Storage can be full or blocked. The list still works.
+    }
+  }
+
+  function formatTime(seconds) {
+    const total = Math.max(0, Number(seconds) || 0);
+    let minutes = Math.floor(total / 60);
+    let rest = total - minutes * 60;
+    rest = Math.round(rest * 10) / 10;
+    if (rest >= 60) {
+      minutes++;
+      rest = 0;
+    }
+    return minutes + ":" + (rest < 10 ? "0" : "") + rest.toFixed(1);
+  }
+
+  let runWasLive = false;
+  let runDone = false;
+  let assistedRun = false;
+  function recordRun(car) {
+    const time = Math.max(0, Number(car.frames) / 1000);
+    if (!(time > 0)) return;
+    const total =
+      (telemetry.line &&
+        Array.isArray(telemetry.line.checkpoints) &&
+        telemetry.line.checkpoints.length) ||
+      (telemetry.path && telemetry.path.total) ||
+      car.nextCheckpointIndex ||
+      0;
+    const entry = {
+      track: (currentTrack || "Track").slice(0, 40),
+      time: Number(time.toFixed(3)),
+      checkpoints: car.nextCheckpointIndex || total,
+      total,
+      assisted: !!assistedRun,
+      at: Date.now(),
+    };
+    runs.unshift(entry);
+    runs = runs.slice(0, MAX_RUNS);
+    saveRuns();
+    updateHud();
+    if (state.open) renderPanels();
+    toast("Run saved: " + entry.track + " " + formatTime(entry.time));
+  }
+
+  function watchRuns() {
+    const car = telemetry.car;
+    if (!car) return;
+    if (!car.hasFinished) {
+      if (!car.hasStarted) {
+        runWasLive = false;
+        runDone = false;
+        return;
+      }
+      if (!runWasLive || runDone) {
+        runWasLive = true;
+        assistedRun = !!state.on.autoCheckpoint;
+      }
+      runDone = false;
+      return;
+    }
+    if (runWasLive && !runDone) {
+      recordRun(car);
+      runDone = true;
+    }
+  }
+
+  function clearRuns() {
+    runs = [];
+    saveRuns();
+    updateHud();
+    renderPanels();
+    toast("Run history cleared");
+  }
 
   // ---------- icons ----------
   const ico = (path, viewBox = "0 0 24 24") =>
@@ -475,12 +596,38 @@
       id: "hud",
       cat: "HUD",
       name: "HUD",
-      desc: "Show the active modules on the screen.",
-      kind: "toggle",
-      icon: "eye",
-    },
-    {
-      id: "rainbow",
+              desc: "Show the active modules on the screen.",
+        kind: "toggle",
+        icon: "eye",
+      },
+      {
+        id: "fps",
+        cat: "HUD",
+        name: "FPS Counter",
+        desc: "Show the average FPS and the 1% low FPS on the HUD. The 1% low is the average of the slowest 1% of frames in the last 600 frames.",
+        kind: "toggle",
+        icon: "monitor",
+      },
+      {
+        id: "hudLayout",
+        cat: "HUD",
+        name: "HUD Layout",
+        desc: "Move, scale and fade the HUD. Turn on Move HUD, close the menu and drag the panel.",
+        kind: "custom",
+        icon: "move",
+        render: makeHudLayoutControls,
+      },
+      {
+        id: "runHistory",
+        cat: "HUD",
+        name: "Run History",
+        desc: "Save finished runs in this browser and show the best time and the recent runs on the HUD. A * marks an assisted run.",
+        kind: "toggle",
+        icon: "timer",
+        settings: makeHistoryControls,
+      },
+      {
+        id: "rainbow",
       cat: "HUD",
       name: "Rainbow UI",
       desc: "Cycle the menu and HUD text through colors.",
@@ -562,7 +709,10 @@
         speed: typeof value === "number" ? value : value ? state.speed : 1,
       });
     if (id === "freeze") send({ messageType: 105, freeze: value });
-    if (id === "autoCheckpoint") send({ messageType: 106, auto: value });
+    if (id === "autoCheckpoint") {
+      send({ messageType: 106, auto: value });
+      if (value) assistedRun = true;
+    }
     if (id === "moon") send({ messageType: 104, noGravity: value });
     if (id === "autoDrive") {
       send({ messageType: 107, autoDrive: value });
@@ -644,6 +794,130 @@
   const toasts = document.createElement("div");
   toasts.id = "pt-toasts";
   document.body.appendChild(toasts);
+
+  function applyHudLayout() {
+    const l = state.hudLayout;
+    const scale = Math.max(0.5, l.scale);
+    const width = (hud.offsetWidth || 220) * scale;
+    const height = (hud.offsetHeight || 80) * scale;
+    const x = Math.max(0, Math.min(Math.max(0, innerWidth - width), l.x));
+    const y = Math.max(0, Math.min(Math.max(0, innerHeight - height), l.y));
+    l.x = x;
+    l.y = y;
+    hud.style.left = x + "px";
+    hud.style.top = y + "px";
+    hud.style.transform = "scale(" + scale + ")";
+    hud.style.transformOrigin = "top left";
+    hud.style.opacity = String(l.opacity);
+    hud.classList.toggle("pt-hud-edit", !!l.edit);
+  }
+
+  let hudDrag = null;
+  hud.addEventListener("pointerdown", (event) => {
+    if (!state.hudLayout.edit || event.button !== 0) return;
+    hudDrag = {
+      x: event.clientX,
+      y: event.clientY,
+      left: state.hudLayout.x,
+      top: state.hudLayout.y,
+    };
+    try {
+      hud.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer capture is not available.
+    }
+    event.preventDefault();
+  });
+  hud.addEventListener("pointermove", (event) => {
+    if (!hudDrag) return;
+    const scale = state.hudLayout.scale || 1;
+    const width = (hud.offsetWidth || 220) * scale;
+    const height = (hud.offsetHeight || 80) * scale;
+    state.hudLayout.x = Math.max(
+      0,
+      Math.min(
+        Math.max(0, innerWidth - width),
+        hudDrag.left + (event.clientX - hudDrag.x) / scale,
+      ),
+    );
+    state.hudLayout.y = Math.max(
+      0,
+      Math.min(
+        Math.max(0, innerHeight - height),
+        hudDrag.top + (event.clientY - hudDrag.y) / scale,
+      ),
+    );
+    applyHudLayout();
+  });
+  const endHudDrag = () => {
+    if (!hudDrag) return;
+    hudDrag = null;
+    save();
+  };
+  hud.addEventListener("pointerup", endHudDrag);
+  hud.addEventListener("pointercancel", endHudDrag);
+  window.addEventListener("resize", applyHudLayout);
+
+  const fpsTimes = new Float32Array(FPS_SAMPLES);
+  let fpsIndex = 0;
+  let fpsCount = 0;
+  let fpsLastAt = 0;
+  let fpsPaintAt = 0;
+  let fpsAvg = 0;
+  let fpsLow = 0;
+
+  function fpsLoop(now) {
+    requestAnimationFrame(fpsLoop);
+    if (!fpsLastAt) {
+      fpsLastAt = now;
+      return;
+    }
+    const dt = now - fpsLastAt;
+    fpsLastAt = now;
+    if (!state.on.fps) {
+      fpsCount = 0;
+      fpsIndex = 0;
+      fpsAvg = 0;
+      fpsLow = 0;
+      return;
+    }
+    if (document.hidden) {
+      fpsCount = 0;
+      fpsIndex = 0;
+      return;
+    }
+    if (dt <= 0) return;
+    if (dt > 5000) {
+      fpsCount = 0;
+      fpsIndex = 0;
+      return;
+    }
+    fpsTimes[fpsIndex] = dt;
+    fpsIndex = (fpsIndex + 1) % FPS_SAMPLES;
+    if (fpsCount < FPS_SAMPLES) fpsCount++;
+    if (now - fpsPaintAt < 500 || fpsCount < 10) return;
+    fpsPaintAt = now;
+    let sum = 0;
+    for (let i = 0; i < fpsCount; i++) sum += fpsTimes[i];
+    fpsAvg = 1000 / (sum / fpsCount);
+    const sorted = Array.from(fpsTimes.subarray(0, fpsCount)).sort((a, b) => b - a);
+    const slowCount = Math.max(1, Math.round(sorted.length * 0.01));
+    let slowSum = 0;
+    for (let i = 0; i < slowCount; i++) slowSum += sorted[i];
+    fpsLow = 1000 / (slowSum / slowCount);
+    const avgEl = hud.querySelector("#pt-fps-avg");
+    const lowEl = hud.querySelector("#pt-fps-low");
+    if (avgEl) avgEl.textContent = String(Math.round(fpsAvg));
+    if (lowEl) lowEl.textContent = String(Math.round(fpsLow));
+  }
+
+  document.addEventListener("visibilitychange", () => {
+    fpsLastAt = 0;
+    fpsCount = 0;
+    fpsIndex = 0;
+    fpsAvg = 0;
+    fpsLow = 0;
+  });
 
   const panelsEl = root.querySelector("#pt-panels");
   const statusEl = root.querySelector("#pt-status");
@@ -936,9 +1210,11 @@
         text.appendChild(slider);
       }
       if (mod.settings) {
+        row.classList.add("pt-has-settings");
         const box = document.createElement("div");
         box.className = "pt-custom pt-auto-settings";
         mod.settings(box);
+        box.addEventListener("click", (event) => event.stopPropagation());
         text.appendChild(box);
       }
       row.appendChild(makeSwitch(mod.id));
@@ -952,14 +1228,17 @@
       button.textContent = mod.label;
       button.addEventListener("click", () => {
         if (mod.action === "instant") {
+          assistedRun = true;
           send({ messageType: 101 });
           toast("Finished the run");
           status("Sent instant finish");
         } else if (mod.action === "next") {
+          assistedRun = true;
           send({ messageType: 102 });
           toast("Teleported to next checkpoint");
           status("Sent teleport");
         } else if (mod.action === "reset") {
+          assistedRun = false;
           send({ messageType: 103 });
           toast("Run reset");
           status("Sent reset");
@@ -1085,6 +1364,12 @@
     renderPanels();
   }
 
+  const escapeHudText = (value) =>
+    String(value).replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+    );
+
   function updateHud() {
     hud.classList.toggle("pt-hidden", !state.on.hud);
     const lines = [];
@@ -1097,10 +1382,42 @@
     if (state.on.freeze) lines.push(["Freeze Timer", "ON"]);
     if (state.on.rainbow) lines.push(["Rainbow", "ON"]);
     if (state.sky !== "day") lines.push(["Sky", state.sky]);
+    if (state.on.runHistory) {
+      const clean = runs.filter(
+        (run) => !run.assisted && (!currentTrack || run.track === currentTrack),
+      );
+      let best = clean.length ? clean[0] : null;
+      if (best) for (const run of clean) if (run.time < best.time) best = run;
+      if (best) lines.push(["Best run", formatTime(best.time)]);
+      else if (runs.length) lines.push(["Best run", "no clean run"]);
+      if (runs.length) {
+        for (const run of runs.slice(0, 3))
+          lines.push([run.track + (run.assisted ? " *" : ""), formatTime(run.time)]);
+      } else {
+        lines.push(["Runs", "none yet"]);
+      }
+    }
     const box = hud.querySelector("#pt-hud-lines");
-    box.innerHTML = lines.length
-      ? lines.map(([k, v]) => `<div class="pt-hud-line"><span>${k}</span><b>${v}</b></div>`).join("")
-      : '<div class="pt-hud-line" style="color:var(--pt-muted)">No modules</div>';
+    let html = "";
+    if (state.on.fps) {
+      html +=
+        '<div class="pt-hud-line"><span>FPS</span><b><span id="pt-fps-avg">' +
+        (fpsAvg ? Math.round(fpsAvg) : "--") +
+        '</span> / 1% <span id="pt-fps-low">' +
+        (fpsLow ? Math.round(fpsLow) : "--") +
+        "</span></b></div>";
+    }
+    if (lines.length) {
+      html += lines
+        .map(
+          ([k, v]) =>
+            `<div class="pt-hud-line"><span>${escapeHudText(k)}</span><b>${escapeHudText(v)}</b></div>`,
+        )
+        .join("");
+    }
+    box.innerHTML =
+      html || '<div class="pt-hud-line" style="color:var(--pt-muted)">No modules</div>';
+    if (state.on.hud) applyHudLayout();
   }
 
   function openMenu() {
@@ -1116,6 +1433,30 @@
     state.open = false;
     root.classList.add("pt-hidden");
   }
+
+  // Remember the selected track name for the run history.
+  document.addEventListener(
+    "click",
+    (event) => {
+      const card =
+        event.target && event.target.closest
+          ? event.target.closest(".track-selection .track")
+          : null;
+      if (!card) return;
+      const title = card.querySelector(".track-title");
+      const text = String((title && title.innerText) || card.innerText || "").trim();
+      const name = text.split("\n")[0].slice(0, 40);
+      if (!name) return;
+      currentTrack = name;
+      try {
+        localStorage.setItem(TRACK_KEY, name);
+      } catch {
+        // Storage can be blocked. The run still records.
+      }
+      updateHud();
+    },
+    true,
+  );
 
   // Buttons
   root.querySelector("[data-pt=close]").addEventListener("click", closeMenu);
@@ -1279,6 +1620,133 @@
     return "hsl(" + Math.round(hue) + ", 90%, 55%)";
   }
 
+  function makeHudLayoutControls(box) {
+    const row = (label, key, min, max, step, unit) => {
+      const wrap = document.createElement("label");
+      wrap.className = "pt-auto-row";
+      const name = document.createElement("span");
+      name.textContent = label;
+      const input = document.createElement("input");
+      input.type = "range";
+      input.min = String(min);
+      input.max = String(max);
+      input.step = String(step);
+      input.value = String(state.hudLayout[key]);
+      const value = document.createElement("b");
+      const show = () =>
+        (value.textContent =
+          Number(state.hudLayout[key]).toFixed(step < 1 ? 2 : 0) + unit);
+      show();
+      input.addEventListener("input", () => {
+        state.hudLayout[key] = Number(input.value);
+        show();
+        applyHudLayout();
+        save();
+      });
+      wrap.append(name, input, value);
+      return wrap;
+    };
+    const edit = document.createElement("label");
+    edit.className = "pt-auto-row pt-auto-check";
+    const editInput = document.createElement("input");
+    editInput.type = "checkbox";
+    editInput.checked = !!state.hudLayout.edit;
+    editInput.addEventListener("change", () => {
+      state.hudLayout.edit = editInput.checked;
+      applyHudLayout();
+      save();
+      toast(editInput.checked ? "HUD move on - close the menu and drag" : "HUD move off");
+    });
+    const editText = document.createElement("span");
+    editText.textContent = "Move HUD (close the menu, then drag)";
+    edit.append(editInput, editText);
+    const reset = document.createElement("button");
+    reset.className = "pt-action";
+    reset.textContent = "Reset layout";
+    reset.addEventListener("click", () => {
+      state.hudLayout = { x: 12, y: 12, scale: 1, opacity: 0.92, edit: false };
+      applyHudLayout();
+      save();
+      renderPanels();
+      toast("HUD layout reset");
+    });
+    box.append(
+      edit,
+      row("X", "x", 0, Math.max(240, innerWidth - 160), 1, " px"),
+      row("Y", "y", 0, Math.max(120, innerHeight - 80), 1, " px"),
+      row("Scale", "scale", 0.8, 1.6, 0.05, "x"),
+      row("Opacity", "opacity", 0.4, 1, 0.05, ""),
+      reset,
+    );
+    const note = document.createElement("div");
+    note.className = "pt-auto-note";
+    note.textContent =
+      "X and Y move the panel. Scale and opacity also save. Turn on Move HUD, close the menu, then drag the panel.";
+    box.append(note);
+  }
+
+  function makeHistoryControls(box) {
+    const head = document.createElement("div");
+    head.className = "pt-run-head";
+    const title = document.createElement("span");
+    title.textContent = "Recent runs";
+    const clear = document.createElement("button");
+    clear.className = "pt-action";
+    clear.textContent = "Clear";
+    clear.addEventListener("click", clearRuns);
+    head.append(title, clear);
+    const list = document.createElement("div");
+    list.className = "pt-run-list";
+    if (!runs.length) {
+      const empty = document.createElement("div");
+      empty.className = "pt-auto-note";
+      empty.textContent = "No finished runs yet.";
+      list.appendChild(empty);
+    } else {
+      const clean = runs.filter(
+        (run) => !run.assisted && (!currentTrack || run.track === currentTrack),
+      );
+      let best = clean.length ? clean[0] : null;
+      if (best) for (const run of clean) if (run.time < best.time) best = run;
+      const makeRow = (run, label) => {
+        const row = document.createElement("div");
+        row.className = "pt-run-row";
+        const main = document.createElement("div");
+        main.className = "pt-run-main";
+        const track = document.createElement("span");
+        track.className = "pt-run-track";
+        track.textContent =
+          (label ? label + "  " : "") +
+          (run.track || "Track") +
+          (run.assisted ? " *" : "");
+        const time = document.createElement("b");
+        time.textContent = formatTime(run.time);
+        main.append(track, time);
+        const meta = document.createElement("div");
+        meta.className = "pt-run-meta";
+        const date = run.at ? new Date(run.at).toLocaleDateString() : "";
+        meta.textContent =
+          (run.checkpoints || 0) +
+          "/" +
+          (run.total || "?") +
+          " CP" +
+          (date ? "  " + date : "");
+        row.append(main, meta);
+        return row;
+      };
+      if (best) list.appendChild(makeRow(best, "BEST"));
+      for (const run of runs.slice(0, 10)) {
+        if (run !== best) list.appendChild(makeRow(run, ""));
+      }
+    }
+    box.append(head, list);
+    const note = document.createElement("div");
+    note.className = "pt-auto-note";
+    note.textContent =
+      "A * marks an assisted run (Instant Finish, Auto Checkpoint or Teleport to Next). Assisted runs are not used for the best time. The history stays in this browser.";
+    box.append(note);
+  }
+
   function makeOverlayControls(box) {
     const checkRow = (label, key) => {
       const wrap = document.createElement("label");
@@ -1435,6 +1903,7 @@
 
   function drawPath() {
     requestAnimationFrame(drawPath);
+    watchRuns();
     const ctx = pathCanvas.getContext("2d");
     if (!ctx) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1740,7 +2209,20 @@
       sendAutoSettings();
       renderPanels();
     },
-    sendRaw: (payload) => send(payload),
+    sendRaw: (payload) => {
+      if (payload && (payload.messageType === 101 || payload.messageType === 102))
+        assistedRun = true;
+      if (payload && payload.messageType === 103) assistedRun = false;
+      if (payload && payload.messageType === 106 && payload.auto) assistedRun = true;
+      send(payload);
+    },
+    getRuns: () => runs.slice(),
+    getFps: () => ({ avg: fpsAvg, low: fpsLow, samples: fpsCount }),
+    applyHudLayout,
+    clearRuns,
+    get hudLayout() {
+      return state.hudLayout;
+    },
     open: openMenu,
     close: closeMenu,
   };
@@ -1748,6 +2230,8 @@
   // ---------- start ----------
   render();
   updateHud();
+  applyHudLayout();
+  requestAnimationFrame(fpsLoop);
   applySky();
   applyRainbow();
   applyAccent();

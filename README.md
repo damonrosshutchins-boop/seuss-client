@@ -60,12 +60,23 @@ The GUI follows the Meteor Client layout:
 | No Collisions | Turns off collision and gravity. The car floats and can pass through walls. |
 | Path Overlay | Shows the racing line, speed colors, brake/apex/turn/jump markers, checkpoints, the target and the predicted path. O toggles it; P cycles line only, line + markers and full debug. L toggles the profiler. |
 | HUD | Shows the active modules on screen. |
+| FPS Counter | Shows the average FPS and the 1% low FPS on the HUD. The 1% low is the average FPS of the slowest 1% of frames in the last 600 frames. |
+| HUD Layout | Moves, scales and fades the HUD. Turn on Move HUD, close the menu and drag the panel. X, Y, scale and opacity also save. |
+| Run History | Saves each finished run in this browser. The HUD shows the best clean time for the selected track and the last three runs. A * marks an assisted run. |
 | Rainbow UI | Cycles the menu and HUD text through colors. |
 | Sky / Time | Tints the sky and track: Day, Sunset, Night or Neon, plus a hue slider. |
 | Accent | Changes the menu accent color. |
 | Custom Car | Loads your own car model from a GLB file. |
 
-The menu saves the settings in the browser.
+The menu saves the settings, the HUD layout and the run history in the browser.
+
+## FPS counter, HUD layout and run history
+
+The FPS counter averages the last 600 frames, about 10 seconds at 60 FPS and about 4 seconds at 144 FPS. The 1% low is the average FPS of the slowest 1% of those frames, so a visible hitch stays in the sample. A hidden tab or a pause of 5 seconds or more resets the sample. The counter updates every 500 ms.
+
+The HUD Layout module has X, Y, scale and opacity controls. Turn on **Move HUD**, close the menu, then drag the panel. The layout saves with the other settings and survives a reload. The Reset layout button puts the HUD back at the top left.
+
+Run History saves each finished run: the track name, the race time, the checkpoint count and the date. The time comes from the game's simulation frames. The HUD shows the best clean time for the selected track and the last three runs. The HUD tab lists the best clean run and the recent runs, and has a **Clear** button. A run is saved when the game marks the car as finished. Runs that use Instant Finish, Auto Checkpoint or Teleport to Next are marked assisted with a * and are not used for the best time. The history is stored in the browser.
 
 ## Auto Drive and the path overlay
 
@@ -100,7 +111,7 @@ The control loop averaged 0.22 to 0.24 ms per 60 Hz tick in the first profiler s
 
 Auto Drive turns collisions back on while it drives. A floating car cannot start on the road or follow the line. The separate No Collisions module still works when Auto Drive is off.
 
-**Known limit:** Auto Drive is not yet a clean lap bot. The all-track test did not finish any of the 13 tracks. The car still drives under the line at elevated sections, and the controller still flips or stalls there. The reverse rescue still runs, so there are no clean times. A road-height gate crossing, a gate speed cap, a short gate lookahead, a global slow cap and a longer reverse were tried and removed because they did not produce a finish. The start is slow and stable: the car starts on the road and does not flip at the start gate. The line, the speed profile, the overlay and the profiler work. The lap result is still open. `diag.png` shows the overlay and the profiler. Plan times vary by a few ms between runs.
+**Known limit:** Auto Drive is not yet a clean lap bot. The all-track test did not finish any of the 13 tracks. The car still drives under the line at elevated sections, and the controller still flips or stalls there. The reverse rescue still runs, so there are no clean times. A road-height gate crossing, a gate speed cap, a short gate lookahead, a global slow cap and a longer reverse were tried and removed because they did not produce a finish. The start is slow and stable: the car starts on the road and does not flip at the start gate. The line, the speed profile, the overlay and the profiler work. The lap result is still open. `diag.png` shows the overlay, the profiler, the HUD and the FPS counter. Plan times vary by a few ms between runs.
 
 ## Custom car
 
