@@ -4,6 +4,10 @@ A local copy of the PolyTrack 0.4.1 browser game (from Spike172/polytrack-4.1) w
 
 The original game is by Kodub. This copy is for personal, single-player use. The copied game files have no license: publish them only if you have permission.
 
+**Live site:** <https://damonrosshutchins-boop.github.io/seuss-client/>
+
+**Read this first:** No Collisions is an assisted, off-road cheat that flies through walls. Normal Auto Drive still does not finish track 1. The copied game files have no license.
+
 ## Start the game locally
 
 All files must stay together. The game needs a web server; opening `index.html` as a file will not work.
