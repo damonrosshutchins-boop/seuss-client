@@ -37419,7 +37419,7 @@
                 throw new TypeError("Cannot read private member from an object whose class did not declare it");
             return "m" === n ? i : "a" === n ? i.call(e) : i ? i.value : t.get(e)
         };
-        const cL = "https://vps.kodub.com:43273/";
+        const cL = "/api/";
         rL = new WeakMap,
         aL = new WeakMap,
         oL = new WeakMap;

@@ -1,0 +1,257 @@
+// Headless Auto Drive test. Usage: node .test-tracks.mjs [trackIndex] [maxSeconds]
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+
+const CHROME = "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe";
+const PROFILE = process.env.PT_PROFILE || "D:/Temp/pt-tracks";
+const URL = process.env.PT_URL || "http://127.0.0.1:8901/";
+const TRACK = Number(process.argv[2] || 0);
+const MAX_SECONDS = Number(process.argv[3] || 120);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+fs.rmSync(PROFILE, { recursive: true, force: true });
+fs.mkdirSync(PROFILE, { recursive: true });
+
+const chrome = spawn(
+  CHROME,
+  [
+    "--headless=new",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${PROFILE}`,
+    "--enable-unsafe-swiftshader",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    "--window-size=1280,800",
+    "about:blank",
+  ],
+  { stdio: "ignore" },
+);
+
+async function getTarget() {
+  const portFile = PROFILE + "/DevToolsActivePort";
+  for (let i = 0; i < 130; i++) {
+    try {
+      const port = Number(fs.readFileSync(portFile, "utf8").split(/\r?\n/)[0]);
+      if (port) {
+        const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+        const page = list.find((t) => t.type === "page");
+        if (page) return page;
+      }
+    } catch {}
+    await sleep(200);
+  }
+  throw new Error("Chrome did not start");
+}
+
+const target = await getTarget();
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((res, rej) => {
+  ws.onopen = res;
+  ws.onerror = rej;
+});
+let nextId = 0;
+const pending = new Map();
+const errors = [];
+ws.onmessage = (event) => {
+  const msg = JSON.parse(event.data);
+  if (msg.id && pending.has(msg.id)) {
+    const { resolve, reject } = pending.get(msg.id);
+    pending.delete(msg.id);
+    if (msg.error) reject(new Error(msg.error.message));
+    else resolve(msg.result);
+  } else if (msg.method === "Runtime.exceptionThrown") {
+    errors.push(
+      msg.params.exceptionDetails.text +
+        " " +
+        (msg.params.exceptionDetails.exception?.description || ""),
+    );
+  } else if (msg.method === "Log.entryAdded" && msg.params.entry.level === "error") {
+    errors.push("log: " + msg.params.entry.text);
+  }
+};
+function send(method, params = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending.set(id, { resolve, reject });
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+}
+async function evalJs(expression) {
+  const res = await send("Runtime.evaluate", {
+    expression,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (res.exceptionDetails) {
+    throw new Error(
+      res.exceptionDetails.text + " " + (res.exceptionDetails.exception?.description || ""),
+    );
+  }
+  return res.result.value;
+}
+async function waitFor(expression, timeout = 20000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) {
+    try {
+      if (await evalJs(expression)) return true;
+    } catch {}
+    await sleep(200);
+  }
+  return false;
+}
+
+await send("Page.enable");
+await send("Runtime.enable");
+await send("Log.enable");
+await send("Page.navigate", { url: URL });
+const loaded = await waitFor(
+  `document.readyState === "complete" && !!document.querySelector("#screen")`,
+  30000,
+);
+await sleep(2500);
+const menu = await waitFor(
+  `[...document.querySelectorAll("button")].some((b) => /Play/i.test(b.textContent) && b.offsetParent !== null)`,
+  20000,
+);
+console.log("loaded/menu:", loaded, menu);
+await evalJs(`window.SeussClient && window.SeussClient.setAutoDrive(true)`);
+await evalJs(
+  `window.SeussClient && window.SeussClient.setSettings({ aggression: 70, safety: 4, lookahead: 14, useJumps: true, noCollisions: true })`,
+);
+await sleep(300);
+console.log(
+  "autoDrive:",
+  await evalJs(
+    `JSON.stringify({ on: window.SeussClient?.state.on.autoDrive, settings: window.SeussClient?.settings })`,
+  ),
+);
+
+await evalJs(
+  `[...document.querySelectorAll("button")].find((b) => /Play/i.test(b.textContent) && b.offsetParent !== null)?.click()`,
+);
+const cards = await waitFor(
+  `document.querySelectorAll(".track-selection .track button").length > ${TRACK}`,
+  20000,
+);
+console.log(
+  "track cards:",
+  cards,
+  await evalJs(`document.querySelectorAll(".track-selection .track button").length`),
+);
+await evalJs(
+  `document.querySelectorAll(".track-selection .track button")[${TRACK}]?.click()`,
+);
+const info = await waitFor(`!!document.querySelector(".track-info .button.play")`, 15000);
+const trackName = await evalJs(
+  `document.querySelectorAll(".track-selection .track")[${TRACK}]?.innerText?.split("\\n")?.slice(0, 3)?.join(" ")`,
+);
+console.log("track info:", info, trackName);
+await evalJs(`document.querySelector(".track-info .button.play")?.click()`);
+await sleep(8000);
+const diag = await evalJs(`(() => {
+  const p = window.SeussClient?.telemetry.path;
+  const c = window.SeussClient?.telemetry.car;
+  return {
+    text: document.body.innerText.slice(0, 260),
+    autoDrive: !!window.SeussClient?.state.on.autoDrive,
+    started: !!c?.hasStarted,
+    speed: Math.round(c?.speedKmh || 0),
+    pathLen: p?.path?.length || 0,
+    lapTime: p?.lapTime ?? null,
+    targetSpeed: p?.targetSpeed ?? null,
+    remaining: p?.remaining ?? null,
+    onRoad: p?.onRoad ?? null,
+    error: p?.error ?? null,
+    line: p?.lineTotal ?? null,
+    workers: window.__ptWorkers || 0,
+    msgs: window.__ptMsgs || 0,
+    canvases: [...document.querySelectorAll("canvas")].map((c) => c.id),
+  };
+})()`);
+console.log("diag:", diag);
+const diagShot = await send("Page.captureScreenshot", { format: "png" });
+fs.writeFileSync("diag.png", Buffer.from(diagShot.data, "base64"));
+
+const started = await waitFor(`!!window.SeussClient?.telemetry.car?.hasStarted`, 30000);
+console.log("race started:", started);
+const t0 = Date.now();
+let last = null;
+let finished = false;
+let lastPos = null;
+let jumps = 0;
+let offTrack = 0;
+for (let i = 0; i < MAX_SECONDS * 2; i++) {
+  await sleep(500);
+  const state = await evalJs(`(() => {
+    const c = window.SeussClient?.telemetry.car;
+    const p = window.SeussClient?.telemetry.path;
+    return c ? {
+      frames: c.frames,
+      time: +(c.frames / 1000).toFixed(3),
+      kmh: Math.round(c.speedKmh),
+      cp: c.nextCheckpointIndex,
+      done: c.hasFinished,
+      x: +c.position.x.toFixed(1),
+      y: +c.position.y.toFixed(1),
+      z: +c.position.z.toFixed(1),
+      pos: { x: c.position.x, y: c.position.y, z: c.position.z },
+      pathLen: p?.path?.length || 0,
+      targetSpeed: p?.targetSpeed || 0,
+      lapTime: p?.lapTime || 0,
+      remaining: p?.remaining || 0,
+      onRoad: p?.onRoad ?? null,
+      error: p?.error || null,
+      rec: p?.recoveries || 0,
+      stuck: !!p?.stuck,
+      total: p?.total || 0,
+      line: p?.lineTotal || 0,
+    } : null;
+  })()`);
+  if (state) {
+    if (lastPos) {
+      const d = Math.hypot(state.x - lastPos.x, state.y - lastPos.y, state.z - lastPos.z);
+      const allowed = (state.kmh / 3.6) * 0.5 + 12;
+      if (d > allowed + 25) jumps++;
+    }
+    lastPos = { x: state.x, y: state.y, z: state.z };
+    if (state.onRoad === false) offTrack++;
+    last = state;
+    if (i % 10 === 0) {
+      console.log("t", ((Date.now() - t0) / 1000).toFixed(1), state);
+    }
+    if (state.error && /flipped|Track data|cannot/i.test(state.error)) {
+      console.log("AUTO DRIVE ERROR:", state.error);
+      break;
+    }
+    if (state.done) {
+      finished = true;
+      console.log("FINISHED", state);
+      break;
+    }
+  }
+}
+const result = last
+  ? {
+      track: TRACK,
+      name: trackName,
+      finished,
+      time: last.time,
+      speed: last.kmh,
+      checkpoints: last.cp,
+      total: last.total,
+      line: last.line,
+      lapTime: last.lapTime,
+      targetSpeed: last.targetSpeed,
+      jumps,
+      offTrack,
+      recoveries: last.rec,
+      error: last.error,
+      onRoad: last.onRoad,
+    }
+  : { track: TRACK, name: trackName, finished: false, error: "no car state" };
+console.log("RESULT " + JSON.stringify(result));
+console.log("errors:", errors.slice(0, 8));
+chrome.kill();
+ws.close();
+process.exit(0);
