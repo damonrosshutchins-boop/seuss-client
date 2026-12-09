@@ -29,6 +29,8 @@ The workflow also runs from **Actions > Deploy to GitHub Pages > Run workflow**.
 
 All asset paths are relative, so the site works from a repository subpath. `.nojekyll` stops GitHub from processing the files.
 
+The workflow stages the site in `_site` before it uploads it. It leaves `.test-tracks.mjs` and `diag*.png` out, so test code and screenshots are not published.
+
 **Publishing warning:** a public GitHub Pages site shares the game files, models, and tracks with everyone. Publish only if you have the rights to do that.
 
 ## Seuss Client

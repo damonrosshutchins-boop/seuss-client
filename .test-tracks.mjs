@@ -12,6 +12,7 @@ const QUALITY = process.env.PT_QUALITY || "medium";
 const AGG = Number(process.env.PT_AGG || 70);
 const SAFE = Number(process.env.PT_SAFE || 4);
 const LOOK = Number(process.env.PT_LOOK || 14);
+const RESET_TEST = process.env.PT_RESET === "1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.rmSync(PROFILE, { recursive: true, force: true });
@@ -173,12 +174,8 @@ const diag = await evalJs(`(() => {
     error: p?.error ?? null,
     line: p?.lineTotal ?? null,
     lineIndex: p?.lineIndex ?? null,
-    head: p?.head ?? null,
     pathFirst: p?.path?.slice(0, 4) ?? null,
     carQuat: c?.quaternion ?? null,
-    up: p?.up ?? null,
-    ang: p?.ang ?? null,
-    sel: p?.sel ?? null,
     prof: p?.prof ?? null,
     workers: window.__ptWorkers || 0,
     msgs: window.__ptMsgs || 0,
@@ -191,6 +188,35 @@ fs.writeFileSync("diag.png", Buffer.from(diagShot.data, "base64"));
 
 const started = await waitFor(`!!window.SeussClient?.telemetry.car?.hasStarted`, 30000);
 console.log("race started:", started);
+
+if (RESET_TEST) {
+  await sleep(2000);
+  const sample = () => evalJs(`(() => {
+    const c = window.SeussClient?.telemetry.car;
+    const p = window.SeussClient?.telemetry.path;
+    return c ? {
+      time: +(c.frames / 1000).toFixed(3),
+      kmh: Math.round(c.speedKmh),
+      cp: c.nextCheckpointIndex,
+      x: +c.position.x.toFixed(1),
+      y: +c.position.y.toFixed(1),
+      z: +c.position.z.toFixed(1),
+      lineIndex: p?.lineIndex ?? null,
+      lineTotal: p?.lineTotal ?? null,
+      error: p?.error ?? null,
+    } : null;
+  })()`);
+  const before = await sample();
+  await evalJs(`window.SeussClient?.sendRaw({ messageType: 103 })`);
+  await sleep(900);
+  const after = await sample();
+  await sleep(1500);
+  const moved = await sample();
+  console.log("RESET TEST " + JSON.stringify({ before, after, moved }));
+  chrome.kill();
+  ws.close();
+  process.exit(0);
+}
 const t0 = Date.now();
 let last = null;
 let finished = false;
@@ -223,9 +249,6 @@ for (let i = 0; i < MAX_SECONDS * 2; i++) {
       stuck: !!p?.stuck,
       total: p?.total || 0,
       line: p?.lineTotal || 0,
-      up: p?.up ?? null,
-      ang: p?.ang ?? null,
-      sel: p?.sel ?? null,
       prof: p?.prof || null,
     } : null;
   })()`);

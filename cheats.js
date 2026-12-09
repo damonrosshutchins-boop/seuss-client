@@ -231,9 +231,6 @@
           } else if (data && data.messageType === 114) {
             telemetry.line = data;
             telemetry.line.at = Date.now();
-          } else if (data && data.messageType === 111) {
-            telemetry.debug = data;
-            if (!data.path) telemetry.path = null;
           }
         };
         channel.port1.start();

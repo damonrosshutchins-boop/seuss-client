@@ -1,4 +1,4 @@
-const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, noClip: false, noCollisions: false, autoNoCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, useBoosts: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0 };
+const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, noClip: false, noCollisions: false, autoNoCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0 };
 
 // Quality trades planner work for speed. Low also widens the sample spacing.
 const PT_QUALITY = {
@@ -13956,174 +13956,6 @@ function ptHeapPop(heap) {
           );
           return true;
         }
-        getRayTarget(goal) {
-          const physics = Rs(this, ds, "f");
-          if (null == physics || null == goal) return null;
-          const world = physics.world;
-          const pos = this.getPosition();
-          const dx = goal.position.x - pos.x;
-          const dz = goal.position.z - pos.z;
-          const len = Math.hypot(dx, dz) || 1;
-          const start = new Ammo.btVector3(
-            pos.x + (dx / len) * 6,
-            pos.y + 2,
-            pos.z + (dz / len) * 6,
-          );
-          const end = new Ammo.btVector3(start.x(), start.y() - 10, start.z());
-          const callback = new Ammo.ClosestRayResultCallback(start, end);
-          world.rayTest(start, end, callback);
-          let result = null;
-          if (callback.hasHit()) {
-            const hit = callback.get_m_hitPointWorld();
-            result = new ct(hit.x(), hit.y(), hit.z());
-            Ammo.destroy(hit);
-          }
-          Ammo.destroy(callback);
-          Ammo.destroy(start);
-          Ammo.destroy(end);
-          return result;
-        }
-        getWallTarget(goal) {
-          const physics = Rs(this, ds, "f");
-          if (null == physics) return null;
-          const world = physics.world;
-          const pos = this.getPosition();
-          const forward = new ct(0, 0, 1).applyQuaternion(this.getQuaternion());
-          const right = new ct(forward.z, 0, -forward.x);
-          const origin = new Ammo.btVector3(pos.x, pos.y + 0.5, pos.z);
-          const cast = (dx, dz) => {
-            const end = new Ammo.btVector3(
-              pos.x + dx * 8,
-              pos.y + 0.5,
-              pos.z + dz * 8,
-            );
-            const callback = new Ammo.ClosestRayResultCallback(origin, end);
-            world.rayTest(origin, end, callback);
-            let dist = 8;
-            if (callback.hasHit()) {
-              const hit = callback.get_m_hitPointWorld();
-              dist = Math.hypot(hit.x() - pos.x, hit.z() - pos.z);
-              Ammo.destroy(hit);
-            }
-            Ammo.destroy(callback);
-            Ammo.destroy(end);
-            return dist;
-          };
-          const left = cast(-right.x, -right.z);
-          const rightDist = cast(right.x, right.z);
-          Ammo.destroy(origin);
-          const offset = (rightDist - left) / 2;
-          let tx = pos.x + forward.x * 6 + right.x * offset;
-          let tz = pos.z + forward.z * 6 + right.z * offset;
-          if (null != goal) {
-            const dx = goal.position.x - pos.x;
-            const dz = goal.position.z - pos.z;
-            const len = Math.hypot(dx, dz) || 1;
-            tx += (dx / len) * 4;
-            tz += (dz / len) * 4;
-          }
-          return new ct(tx, pos.y, tz);
-        }
-        getAutoTarget() {
-          const track = Rs(this, hs, "f");
-          const total = track.getTotalNumberOfCheckpointIndices();
-          const index = Rs(this, bs, "f");
-          const goal =
-            index >= total
-              ? track.getFinishTransform()
-              : track.getCheckpointTransform(index);
-          if (null == goal) return null;
-          const wall = this.getWallTarget(goal);
-          if (null != wall)
-            return { position: wall, quaternion: this.getQuaternion() };
-          const ray = this.getRayTarget(goal);
-          if (null != ray)
-            return { position: ray, quaternion: this.getQuaternion() };
-          const start = this.ptStart;
-          if (null == start) return goal;
-          const p0 = start.position;
-          const p3 = goal.position;
-          const f0 = new ct(0, 0, 1).applyQuaternion(start.quaternion);
-          const f3 = new ct(0, 0, 1).applyQuaternion(goal.quaternion);
-          const d =
-            Math.sqrt(
-              (p3.x - p0.x) ** 2 +
-                (p3.y - p0.y) ** 2 +
-                (p3.z - p0.z) ** 2,
-            ) * 0.5;
-          const p1 = new ct(
-            p0.x + f0.x * d,
-            p0.y + f0.y * d,
-            p0.z + f0.z * d,
-          );
-          const p2 = new ct(
-            p3.x - f3.x * d,
-            p3.y - f3.y * d,
-            p3.z - f3.z * d,
-          );
-          const pos = this.getPosition();
-          let bestT = 0;
-          let bestDist = Infinity;
-          const samples = 32;
-          for (let i = 0; i <= samples; i++) {
-            const t = i / samples;
-            const u = 1 - t;
-            const x =
-              u * u * u * p0.x +
-              3 * u * u * t * p1.x +
-              3 * u * t * t * p2.x +
-              t * t * t * p3.x;
-            const y =
-              u * u * u * p0.y +
-              3 * u * u * t * p1.y +
-              3 * u * t * t * p2.y +
-              t * t * t * p3.y;
-            const z =
-              u * u * u * p0.z +
-              3 * u * u * t * p1.z +
-              3 * u * t * t * p2.z +
-              t * t * t * p3.z;
-            const dist =
-              (x - pos.x) ** 2 + (y - pos.y) ** 2 + (z - pos.z) ** 2;
-            if (dist < bestDist) {
-              bestDist = dist;
-              bestT = t;
-            }
-          }
-          const t = Math.min(1, bestT + 0.12);
-          const u = 1 - t;
-          return {
-            position: new ct(
-              u * u * u * p0.x +
-                3 * u * u * t * p1.x +
-                3 * u * t * t * p2.x +
-                t * t * t * p3.x,
-              u * u * u * p0.y +
-                3 * u * u * t * p1.y +
-                3 * u * t * t * p2.y +
-                t * t * t * p3.y,
-              u * u * u * p0.z +
-                3 * u * u * t * p1.z +
-                3 * u * t * t * p2.z +
-                t * t * t * p3.z,
-            ),
-            quaternion: goal.quaternion,
-          };
-        }
-        ptLineClear(a, b, map) {
-          const samples = Math.max(2, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 4));
-          for (let i = 1; i < samples; i++) {
-            const t = i / samples;
-            const x = a.x + (b.x - a.x) * t;
-            const y = a.y + (b.y - a.y) * t;
-            const z = a.z + (b.z - a.z) * t;
-            const cx = Math.round(x / 20);
-            const cy = Math.round((y - 2.5) / 5);
-            const cz = Math.round(z / 20);
-            if (!map.has(cx + "," + cy + "," + cz)) return false;
-          }
-          return true;
-        }
         ptRoadClear(a, b) {
           const physics = Rs(this, ds, "f");
           if (null == physics) return false;
@@ -14149,173 +13981,6 @@ function ptHeapPop(heap) {
             if (!ok) return false;
           }
           return true;
-        }
-        ptPlanPath(goalPos) {
-          const track = Rs(this, hs, "f");
-          if (null == track) return null;
-          const cells = track.getRoadCells();
-          const map = track.getRoadCellMap();
-          if (null == cells || cells.length < 2) return null;
-          const pos = this.getPosition();
-          const index = Rs(this, bs, "f");
-          this.ptDebug = {
-            cells: cells.length,
-            start: null,
-            goal: null,
-            reached: false,
-            raw: 0,
-            out: 0,
-          };
-          let start = null,
-            startDist = Infinity;
-          for (const c of cells) {
-            const d =
-              Math.hypot(c.x * 20 - pos.x, c.z * 20 - pos.z) +
-              Math.abs(c.y * 5 + 2 - pos.y) * 0.4;
-            if (d < startDist) {
-              startDist = d;
-              start = c;
-            }
-          }
-          if (null == start) return null;
-          let goal = null;
-          for (const c of cells)
-            if (null != c.order && c.order === index) {
-              goal = c;
-              break;
-            }
-          if (null == goal) {
-            let goalDist = Infinity;
-            for (const c of cells) {
-              const d =
-                Math.hypot(c.x * 20 - goalPos.x, c.z * 20 - goalPos.z) +
-                Math.abs(c.y * 5 + 2 - goalPos.y) * 0.4;
-              if (d < goalDist) {
-                goalDist = d;
-                goal = c;
-              }
-            }
-          }
-          if (null == goal) return null;
-          this.ptDebug.start = [start.x, start.y, start.z];
-          this.ptDebug.goal = [goal.x, goal.y, goal.z];
-          const key = (c) => c.x + "," + c.y + "," + c.z;
-          const gScore = new Map();
-          const came = new Map();
-          const closed = new Set();
-          const open = [{ c: start, g: 0, f: 0 }];
-          gScore.set(key(start), 0);
-          const dirs = [
-            [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1],
-            [1, 0, 1], [1, 0, -1], [-1, 0, 1], [-1, 0, -1],
-            [1, 1, 0], [-1, 1, 0], [0, 1, 1], [0, 1, -1],
-            [1, -1, 0], [-1, -1, 0], [0, -1, 1], [0, -1, -1],
-          ];
-          const jumpDirs = [];
-          for (let dx = -3; dx <= 3; dx++)
-            for (let dz = -3; dz <= 3; dz++)
-              for (let dy = -2; dy <= 2; dy++)
-                if (
-                  Math.max(Math.abs(dx), Math.abs(dz)) >= 2 ||
-                  Math.abs(dy) >= 2
-                )
-                  jumpDirs.push([dx, dy, dz]);
-          let best = start,
-            bestH = Infinity,
-            reached = false;
-          while (open.length > 0 && closed.size < 8000) {
-            let bi = 0;
-            for (let i = 1; i < open.length; i++) if (open[i].f < open[bi].f) bi = i;
-            const cur = open.splice(bi, 1)[0];
-            const ck = key(cur.c);
-            if (closed.has(ck)) continue;
-            closed.add(ck);
-            const h =
-              Math.hypot(cur.c.x - goal.x, cur.c.z - goal.z) +
-              Math.abs(cur.c.y - goal.y) * 0.5;
-            if (h < bestH) {
-              bestH = h;
-              best = cur.c;
-            }
-            if (cur.c.x === goal.x && cur.c.y === goal.y && cur.c.z === goal.z) {
-              reached = true;
-              best = cur.c;
-              break;
-            }
-            for (const [dx, dy, dz] of dirs) {
-              const n = map.get(cur.c.x + dx + "," + (cur.c.y + dy) + "," + (cur.c.z + dz));
-              if (null == n) continue;
-              if (dx !== 0 && dz !== 0) {
-                if (dy !== 0) continue;
-                if (
-                  null == map.get(cur.c.x + dx + "," + cur.c.y + "," + cur.c.z) ||
-                  null == map.get(cur.c.x + "," + cur.c.y + "," + (cur.c.z + dz))
-                )
-                  continue;
-              }
-              const nk = key(n);
-              if (closed.has(nk)) continue;
-              const step = dx !== 0 && dz !== 0 ? 1.414 : 1;
-              const ng = gScore.get(ck) + step + (dy !== 0 ? 0.6 : 0);
-              if (ng >= (gScore.has(nk) ? gScore.get(nk) : Infinity)) continue;
-              gScore.set(nk, ng);
-              came.set(nk, cur.c);
-              const nh =
-                Math.hypot(n.x - goal.x, n.z - goal.z) +
-                Math.abs(n.y - goal.y) * 0.5;
-              open.push({ c: n, g: ng, f: ng + nh });
-            }
-            for (const [dx, dy, dz] of jumpDirs) {
-              const n = map.get(
-                cur.c.x + dx + "," + (cur.c.y + dy) + "," + (cur.c.z + dz),
-              );
-              if (null == n || closed.has(key(n))) continue;
-              if (
-                !this.ptRoadClear(
-                  { x: cur.c.x * 20, y: cur.c.y * 5 + 2.5, z: cur.c.z * 20 },
-                  { x: n.x * 20, y: n.y * 5 + 2.5, z: n.z * 20 },
-                )
-              )
-                continue;
-              const nk = key(n);
-              const step = Math.hypot(dx, dz) + Math.abs(dy) * 0.8;
-              const ng = gScore.get(ck) + step;
-              if (ng >= (gScore.has(nk) ? gScore.get(nk) : Infinity)) continue;
-              gScore.set(nk, ng);
-              came.set(nk, cur.c);
-              const nh =
-                Math.hypot(n.x - goal.x, n.z - goal.z) +
-                Math.abs(n.y - goal.y) * 0.5;
-              open.push({ c: n, g: ng, f: ng + nh });
-            }
-          }
-          if (!reached && (best == start || bestH > 2.5)) return null;
-          const rawPath = [];
-          let c = best;
-          while (null != c) {
-            rawPath.push(c);
-            const prev = came.get(key(c));
-            if (null == prev) break;
-            c = prev;
-          }
-          rawPath.reverse();
-          this.ptDebug.reached = reached;
-          this.ptDebug.raw = rawPath.length;
-          const raw = rawPath.map((cell) => ({
-            x: cell.x * 20,
-            y: cell.y * 5 + 2.5,
-            z: cell.z * 20,
-          }));
-          const out = [raw[0]];
-          let i = 0;
-          while (i < raw.length - 1) {
-            let j = Math.min(raw.length - 1, i + 10);
-            for (; j > i + 1; j--) if (this.ptRoadClear(raw[i], raw[j])) break;
-            out.push(raw[j]);
-            i = j;
-          }
-          this.ptDebug.out = out.length;
-          return out;
         }
         ptRacingCellPath(startCell, goalCell) {
           const track = Rs(this, hs, "f");
@@ -14880,7 +14545,6 @@ function ptHeapPop(heap) {
             .set(0, 1, 0)
             .applyQuaternion(quat);
           const flipped = up.y < 0.3;
-          this.ptUpY = up.y;
           this.ptLineFlip = flipped ? (this.ptLineFlip || 0) + 1 : 0;
           if (this.ptLineFlip > 600) {
             this.ptLineError = "Car is flipped. Press R to restart.";
@@ -14978,8 +14642,6 @@ function ptHeapPop(heap) {
               targetSpeed = Math.min(targetSpeed, 55);
             }
           }
-          this.ptAngle = angle;
-          this.ptSel = bestIdx;
           const map = track.getRoadCellMap();
           const cy = Math.round((pos.y - 2.5) / 5);
           const cx = Math.round(pos.x / 20),
@@ -15101,12 +14763,6 @@ function ptHeapPop(heap) {
               : null,
             lineIndex: this.ptLineIndex || 0,
             lineTotal: line ? line.points.length : 0,
-            head: line
-              ? { x: line.px[0], y: line.py[0], z: line.pz[0] }
-              : null,
-            up: +(this.ptUpY || 0).toFixed(2),
-            ang: +(this.ptAngle || 0).toFixed(2),
-            sel: this.ptSel || 0,
             prof: prof,
             path: [],
           };
@@ -15133,257 +14789,6 @@ function ptHeapPop(heap) {
           }
           PT_CHEAT.port.postMessage(out);
         }
-        ptRay(angle) {
-          const physics = Rs(this, ds, "f");
-          if (null == physics) return 20;
-          const pos = this.getPosition();
-          const fwd = new ct(0, 0, 1).applyQuaternion(this.getQuaternion());
-          const cos = Math.cos(angle),
-            sin = Math.sin(angle);
-          const dx = fwd.x * cos + fwd.z * sin;
-          const dz = -fwd.x * sin + fwd.z * cos;
-          const len = 14;
-          const start = new Ammo.btVector3(pos.x, pos.y + 0.7, pos.z);
-          const end = new Ammo.btVector3(pos.x + dx * len, pos.y + 0.7, pos.z + dz * len);
-          const cb = new Ammo.ClosestRayResultCallback(start, end);
-          physics.world.rayTest(start, end, cb);
-          let dist = len;
-          if (cb.hasHit()) {
-            const hit = cb.get_m_hitPointWorld();
-            dist = Math.hypot(hit.x() - pos.x, hit.z() - pos.z);
-            Ammo.destroy(hit);
-          }
-          Ammo.destroy(cb);
-          Ammo.destroy(start);
-          Ammo.destroy(end);
-          return dist;
-        }
-        ptBadTick() {
-          const speed = this.getSpeedKmh();
-          const up = new ct(0, 1, 0).applyQuaternion(this.getQuaternion());
-          const track = Rs(this, hs, "f");
-          const index = this.getNextCheckpointIndex();
-          const total = null == track ? 0 : track.getTotalNumberOfCheckpointIndices();
-          const goal =
-            null == track
-              ? null
-              : index >= total
-                ? track.getFinishTransform()
-                : track.getCheckpointTransform(index);
-          const p = this.getPosition();
-          const stray =
-            null != goal &&
-            speed > 1.5 &&
-            Math.hypot(goal.position.x - p.x, goal.position.z - p.z) > 200;
-          this.ptStray = stray ? (this.ptStray || 0) + 1 : 0;
-          const bad = up.y < 0.35 || speed < 1.5;
-          this.ptBad = bad ? (this.ptBad || 0) + 1 : 0;
-          if (this.ptBad > 1500 || this.ptStray > 3000) {
-            this.ptStray = 0;
-            this.teleportToNextCheckpoint();
-            this.ptBad = 0;
-            this.ptRecoveries = (this.ptRecoveries || 0) + 1;
-            this.ptPath = null;
-            this.ptGoal = -1;
-            return true;
-          }
-          return false;
-        }
-        ptPostPath() {
-          if (null == PT_CHEAT.port) return;
-          const frames = this.getTime().numberOfFrames;
-          if (frames % 30 === 0) {
-            const p = this.getPosition();
-            PT_CHEAT.port.postMessage({
-              messageType: 111,
-              debug: this.ptDebug || null,
-              pos: { x: p.x, y: p.y, z: p.z },
-              cp: this.getNextCheckpointIndex(),
-              path: this.ptPath ? this.ptPath.length : 0,
-              at: Date.now(),
-            });
-          }
-          if (frames % 10 !== 0) return;
-          const carPos = this.getPosition();
-          let path;
-          if (null != this.ptPath && this.ptPath.length > 1) {
-            path = this.ptPath.slice(0, 160).map((p) => ({
-              x: +p.x.toFixed(2),
-              y: +p.y.toFixed(2),
-              z: +p.z.toFixed(2),
-            }));
-          } else if (null != this.ptTarget) {
-            path = [
-              { x: +carPos.x.toFixed(2), y: +(carPos.y + 1).toFixed(2), z: +carPos.z.toFixed(2) },
-              {
-                x: +this.ptTarget.x.toFixed(2),
-                y: +this.ptTarget.y.toFixed(2),
-                z: +this.ptTarget.z.toFixed(2),
-              },
-            ];
-          } else return;
-          PT_CHEAT.port.postMessage({
-            messageType: 110,
-            car: { x: carPos.x, y: carPos.y, z: carPos.z },
-            index: this.getNextCheckpointIndex(),
-            total: Rs(this, hs, "f").getTotalNumberOfCheckpointIndices(),
-            speed: Math.round(this.getSpeedKmh()),
-            recoveries: this.ptRecoveries || 0,
-            target: this.ptTarget
-              ? { x: this.ptTarget.x, y: this.ptTarget.y, z: this.ptTarget.z }
-              : null,
-            path,
-          });
-        }
-        ptDrive() {
-          const track = Rs(this, hs, "f");
-          if (null == track) return;
-          if (this.ptBadTick()) return;
-          const index = this.getNextCheckpointIndex();
-          const total = track.getTotalNumberOfCheckpointIndices();
-          const frames = this.getTime().numberOfFrames;
-          if (
-            this.ptGoal !== index ||
-            (null == this.ptPath && frames >= (this.ptReplanAt || 0))
-          ) {
-            const goal =
-              index >= total ? track.getFinishTransform() : track.getCheckpointTransform(index);
-            if (null != goal) {
-              const fwd = new ct(0, 0, 1).applyQuaternion(goal.quaternion);
-              const beyond = {
-                position: new ct(
-                  goal.position.x + fwd.x * 14,
-                  goal.position.y + fwd.y * 14,
-                  goal.position.z + fwd.z * 14,
-                ),
-                quaternion: goal.quaternion,
-              };
-              const path = this.ptPlanPath(beyond.position);
-              if (null != path && path.length > 1) {
-                const gate = path[path.length - 1];
-                if (
-                  Math.hypot(gate.x - goal.position.x, gate.z - goal.position.z) > 1
-                ) {
-                  path.push({
-                    x: goal.position.x,
-                    y: goal.position.y + 2,
-                    z: goal.position.z,
-                  });
-                }
-                this.ptPath = path;
-                this.ptPathIndex = 0;
-                this.ptGoal = index;
-                this.ptReplanAt = 0;
-              } else {
-                this.ptPath = null;
-                this.ptGoal = index;
-                this.ptReplanAt = frames + 300;
-              }
-            }
-          }
-          const pos = this.getPosition();
-          const speed = this.getSpeedKmh();
-          let angle = 0,
-            target = null;
-          if (null != this.ptPath && this.ptPath.length > 1) {
-            let ci = this.ptPathIndex || 0,
-              best = Infinity;
-            const limit = Math.min(this.ptPath.length, ci + 14);
-            for (let i = ci; i < limit; i++) {
-              const d = Math.hypot(this.ptPath[i].x - pos.x, this.ptPath[i].z - pos.z);
-              if (d < best) {
-                best = d;
-                ci = i;
-              }
-            }
-            this.ptPathIndex = ci;
-            const look = 7 + Math.min(10, speed * 0.09);
-            let li = ci,
-              acc = 0;
-            for (let i = ci + 1; i < this.ptPath.length; i++) {
-              acc += Math.hypot(
-                this.ptPath[i].x - this.ptPath[i - 1].x,
-                this.ptPath[i].z - this.ptPath[i - 1].z,
-              );
-              li = i;
-              if (acc >= look) break;
-            }
-            target = this.ptPath[li] || this.ptPath[this.ptPath.length - 1];
-            this.ptTarget = target;
-            const local = new ct(
-              target.x - pos.x,
-              0,
-              target.z - pos.z,
-            ).applyQuaternion(this.getQuaternion().invert());
-            angle = Math.atan2(local.x, local.z);
-            const next = this.ptPath[Math.min(this.ptPath.length - 1, li + 3)];
-            const seg = next ? Math.atan2(next.z - target.z, next.x - target.x) : 0;
-            const segNow =
-              li > ci
-                ? Math.atan2(
-                    target.z - this.ptPath[li - 1].z,
-                    target.x - this.ptPath[li - 1].x,
-                  )
-                : seg;
-            let turn = Math.abs(seg - segNow);
-            if (turn > Math.PI) turn = Math.PI * 2 - turn;
-            this.autoAngle = angle;
-            const leftDist = this.ptRay(-0.6);
-            const centerDist = this.ptRay(0);
-            const rightDist = this.ptRay(0.6);
-            const lastPoint = this.ptPath[this.ptPath.length - 1];
-            const gateDist = Math.hypot(lastPoint.x - pos.x, lastPoint.z - pos.z);
-            let targetSpeed = 92 - Math.min(55, Math.abs(angle) * 48) - Math.min(25, turn * 24);
-            if (gateDist < 26) targetSpeed = Math.min(targetSpeed, 30);
-            if (centerDist < 11) targetSpeed = Math.min(targetSpeed, 40);
-            if (centerDist < 6) targetSpeed = Math.min(targetSpeed, 22);
-            if (centerDist < 6) angle = leftDist > rightDist ? -0.75 : 0.75;
-            const brake =
-              speed > targetSpeed + 7 || (Math.abs(angle) > 0.85 && speed > 46);
-            Rs(this, gs, "f").up = !brake && speed < targetSpeed;
-            Rs(this, gs, "f").down = brake && speed > 1.5;
-            Rs(this, gs, "f").left = angle < -0.04;
-            Rs(this, gs, "f").right = angle > 0.04;
-            this.ptStuck = speed < 3 && !brake ? (this.ptStuck || 0) + 1 : 0;
-            if (this.ptStuck > 80) {
-              this.ptReverse = 70;
-              this.ptStuck = 0;
-            }
-            if (this.ptReverse > 0) {
-              this.ptReverse--;
-              Rs(this, gs, "f").up = false;
-              Rs(this, gs, "f").down = true;
-              Rs(this, gs, "f").left = angle > 0;
-              Rs(this, gs, "f").right = angle < 0;
-            }
-            this.ptPostPath();
-            return;
-          }
-          const goal =
-            index >= total ? track.getFinishTransform() : track.getCheckpointTransform(index);
-          if (null != goal) {
-            this.ptTarget = goal.position;
-            const local = new ct(
-              goal.position.x - pos.x,
-              0,
-              goal.position.z - pos.z,
-            ).applyQuaternion(this.getQuaternion().invert());
-            angle = Math.atan2(local.x, local.z);
-            const leftDist = this.ptRay(-0.55);
-            const centerDist = this.ptRay(0);
-            const rightDist = this.ptRay(0.55);
-            let targetSpeed = 58 - Math.min(30, Math.abs(angle) * 24);
-            if (centerDist < 9) targetSpeed = Math.min(targetSpeed, 24);
-            if (centerDist < 5) angle = leftDist > rightDist ? -0.65 : 0.65;
-            const brake = speed > targetSpeed + 8 && centerDist < 12;
-            Rs(this, gs, "f").up = speed < targetSpeed && !brake;
-            Rs(this, gs, "f").down = brake && speed > 1.5;
-            Rs(this, gs, "f").left = angle < -0.05;
-            Rs(this, gs, "f").right = angle > 0.05;
-            this.autoAngle = angle;
-          }
-          this.ptPostPath();
-        }
         resetToStart() {
           const target = this.ptStart;
           if (null == target) return;
@@ -15402,13 +14807,16 @@ function ptHeapPop(heap) {
           Ns(this, ws, new Qo(), "f");
           Ns(this, Ss, new Qo(), "f");
           Ns(this, vs, new So(), "f");
-          this.ptPath = null;
-          this.ptGoal = -1;
-          this.ptPathIndex = 0;
-          this.ptRecoveries = 0;
-          this.ptIdle = 0;
-          this.ptStuck = 0;
-          this.ptReverse = 0;
+          this.ptLineIndex = 0;
+          this.ptLineRecoveries = 0;
+          this.ptLineStuck = 0;
+          this.ptLineReverse = 0;
+          this.ptLineOff = 0;
+          this.ptLineFlip = 0;
+          this.ptLineSpeedInt = 0;
+          this.ptLineError = null;
+          this.ptLineTargetSpeed = 0;
+          this.ptLineRemain = 0;
         }
         setGravity(y) {
           const physics = Rs(this, ds, "f");
@@ -17042,7 +16450,6 @@ function ptHeapPop(heap) {
                 PT_CHEAT.safety = Math.max(0, Math.min(12, Number(t.data.safety) || 0));
                 PT_CHEAT.lookahead = Math.max(6, Math.min(40, Number(t.data.lookahead) || 14));
                 PT_CHEAT.useJumps = !!t.data.useJumps;
-                PT_CHEAT.useBoosts = !!t.data.useBoosts;
                 PT_CHEAT.autoNoCollisions = !!t.data.noCollisions;
                 PT_CHEAT.quality =
                   t.data.quality === "low" || t.data.quality === "high"
@@ -17188,8 +16595,7 @@ function ptHeapPop(heap) {
               n.forEach((n) => {
                 const i = n.id,
                   r = n.model,
-                  a = n.isPaused,
-                  car = n;
+                  a = n.isPaused;
                 if (
                   n.model.hasStarted() &&
                   (null == n.targetSimulationTime ||
@@ -17228,15 +16634,6 @@ function ptHeapPop(heap) {
                         hasStarted: r.hasStarted(),
                         hasFinished: r.hasFinished(),
                         nextCheckpointIndex: r.getNextCheckpointIndex(),
-                        autoAngle: null != car.autoAngle ? car.autoAngle : null,
-                        autoTarget: (() => {
-                          if (!PT_CHEAT.autoDrive || null == r.ptTarget) return null;
-                          return {
-                            x: r.ptTarget.x,
-                            y: r.ptTarget.y,
-                            z: r.ptTarget.z,
-                          };
-                        })(),
                         position: { x: n.x, y: n.y, z: n.z },
                         quaternion: { x: a.x, y: a.y, z: a.z, w: a.w },
                         collisionImpulses: r.getCollisionImpulses(),
