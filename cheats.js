@@ -497,7 +497,7 @@
       }
       if (!runWasLive || runDone) {
         runWasLive = true;
-        assistedRun = !!state.on.autoCheckpoint;
+        assistedRun = !!state.on.autoCheckpoint || !!state.on.noCollisions;
       }
       runDone = false;
       return;
@@ -719,8 +719,10 @@
       sendAutoSettings();
     }
     if (id === "noClip") send({ messageType: 108, noClip: value });
-    if (id === "noCollisions")
+    if (id === "noCollisions") {
       send({ messageType: 113, noCollisions: value });
+      if (value) assistedRun = true;
+    }
   }
 
   function pushAll() {
@@ -1743,7 +1745,7 @@
     const note = document.createElement("div");
     note.className = "pt-auto-note";
     note.textContent =
-      "A * marks an assisted run (Instant Finish, Auto Checkpoint or Teleport to Next). Assisted runs are not used for the best time. The history stays in this browser.";
+      "A * marks an assisted run (Instant Finish, Auto Checkpoint, Teleport to Next or No Collisions). Assisted runs are not used for the best time. The history stays in this browser.";
     box.append(note);
   }
 
@@ -2152,7 +2154,7 @@
         Math.min(index + 1, total) +
         "/" +
         total +
-        (drive.onRoad ? "" : "  OFF TRACK") +
+        (drive.flying ? "  FLYING" : drive.onRoad ? "" : "  OFF TRACK") +
         (drive.recoveries ? "  reverses " + drive.recoveries : ""),
       "Next brake " + (brakeDist == null ? "none ahead" : Math.round(brakeDist) + " m"),
     ];
@@ -2193,6 +2195,9 @@
     setAutoDrive(on) {
       if (state.on.autoDrive !== !!on) toggleModule("autoDrive");
     },
+    setNoCollisions(on) {
+      if (state.on.noCollisions !== !!on) toggleModule("noCollisions");
+    },
     setSpeed(value) {
       const speed = Math.max(1, Math.min(8, Number(value) || 1));
       state.speed = speed;
@@ -2214,6 +2219,8 @@
         assistedRun = true;
       if (payload && payload.messageType === 103) assistedRun = false;
       if (payload && payload.messageType === 106 && payload.auto) assistedRun = true;
+      if (payload && payload.messageType === 113 && payload.noCollisions)
+        assistedRun = true;
       send(payload);
     },
     getRuns: () => runs.slice(),

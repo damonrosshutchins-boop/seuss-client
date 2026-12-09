@@ -14491,9 +14491,9 @@ function ptHeapPop(heap) {
         }
         ptRacingDriveBody() {
           this.ptDidPlan = false;
-          if (!PT_CHEAT.noClip) {
-            // Auto Drive must use normal collisions. A floating car cannot
-            // start on the road or follow the line.
+          if (!PT_CHEAT.noClip && !PT_CHEAT.noCollisions) {
+            // Auto Drive uses normal collisions unless the No Collisions
+            // module is on.
             if (this.ptNoCol !== false) this.setNoCollisions(false);
           }
           const track = Rs(this, hs, "f");
@@ -14531,6 +14531,37 @@ function ptHeapPop(heap) {
             }
             this.ptLineCacheHit = !!PT_CHEAT.planCache;
           }
+          // In No Collisions, aim straight at the next checkpoint gate. The
+          // wheel contact is off, so the line controller cannot steer.
+          if (PT_CHEAT.noCollisions) {
+            const total = track.getTotalNumberOfCheckpointIndices();
+            const next = Rs(this, bs, "f");
+            const target =
+              next >= total
+                ? track.getFinishTransform()
+                : track.getCheckpointTransform(next);
+            if (null != target) {
+              const targetY =
+                next >= total ? target.position.y : target.position.y - 1.8;
+              this.ptTarget = this.ptTarget || { x: 0, y: 0, z: 0 };
+              this.ptTarget.x = target.position.x;
+              this.ptTarget.y = target.position.y;
+              this.ptTarget.z = target.position.z;
+              this.ptLineOnRoad = false;
+              this.ptLineErr = 0;
+              this.ptLineTargetSpeed = 65;
+              this.ptLineRemain = 0;
+              this.ptRacingFly(
+                target.position.x,
+                targetY,
+                target.position.z,
+                65,
+                next,
+              );
+              this.ptRacingPost();
+              return;
+            }
+          }
           const line = this.ptLine;
           if (null == line) {
             this.ptRacingControls(false, false, false, false);
@@ -14546,7 +14577,7 @@ function ptHeapPop(heap) {
           const up = (this.ptUp || (this.ptUp = new ct(0, 1, 0)))
             .set(0, 1, 0)
             .applyQuaternion(quat);
-          const flipped = up.y < 0.3;
+          const flipped = !PT_CHEAT.noCollisions && up.y < 0.3;
           this.ptLineFlip = flipped ? (this.ptLineFlip || 0) + 1 : 0;
           if (this.ptLineFlip > 600) {
             this.ptLineError = "Car is flipped. Press R to restart.";
@@ -14713,6 +14744,46 @@ function ptHeapPop(heap) {
           this.ptLineRemain = line.rem[bestIdx];
           this.ptRacingPost();
         }
+        ptRacingFly(tx, ty, tz, targetSpeed, idx) {
+          const body = Rs(this, fs, "f");
+          if (null == body) return;
+          const pos = this.getPosition();
+          const quat = this.getQuaternion();
+          const fwd = (this.ptFwd || (this.ptFwd = new ct(0, 0, 1)))
+            .set(0, 0, 1)
+            .applyQuaternion(quat);
+          const yaw = Math.atan2(fwd.x, fwd.z);
+          const desired = Math.atan2(tx - pos.x, tz - pos.z);
+          const err = Math.atan2(
+            Math.sin(desired - yaw),
+            Math.cos(desired - yaw),
+          );
+          const dx = tx - pos.x,
+            dz = tz - pos.z;
+          const dist = Math.hypot(dx, dz) || 1;
+          const speed = Math.max(6, Math.min(18, (targetSpeed || 30) / 3.6));
+          const vy = Math.max(-6, Math.min(6, (ty - pos.y) * 1.8));
+          const vel = new Ammo.btVector3(
+            (dx / dist) * speed,
+            vy,
+            (dz / dist) * speed,
+          );
+          body.setLinearVelocity(vel);
+          Ammo.destroy(vel);
+          const up = (this.ptUp || (this.ptUp = new ct(0, 1, 0)))
+            .set(0, 1, 0)
+            .applyQuaternion(quat);
+          const av = new Ammo.btVector3(
+            Math.max(-2, Math.min(2, -up.z * 4)),
+            Math.max(-2.5, Math.min(2.5, err * 3)),
+            Math.max(-2, Math.min(2, up.x * 4)),
+          );
+          body.setAngularVelocity(av);
+          Ammo.destroy(av);
+          body.activate();
+          this.ptRacingControls(false, false, false, false);
+          this.ptFlyIdx = idx;
+        }
         ptRacingPost() {
           if (null == PT_CHEAT.port) return;
           // Do not report a plan tick as a slow control tick.
@@ -14762,6 +14833,7 @@ function ptHeapPop(heap) {
             lapTime: line ? +line.totalTime.toFixed(1) : 0,
             error: this.ptLineError || null,
             onRoad: !!this.ptLineOnRoad,
+            flying: !!PT_CHEAT.noCollisions,
             stuck: (this.ptLineStuck || 0) > 0,
             recoveries: this.ptLineRecoveries || 0,
             target: this.ptTarget

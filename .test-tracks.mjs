@@ -14,6 +14,7 @@ const LOOK = Number(process.env.PT_LOOK || 14);
 const START_WAIT = Number(process.env.PT_START_WAIT || 2500);
 const RESET_TEST = process.env.PT_RESET === "1";
 const INSTANT = process.env.PT_INSTANT === "1";
+const NC = process.env.PT_NC === "1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.rmSync(PROFILE, { recursive: true, force: true });
@@ -129,6 +130,9 @@ await evalJs(`window.SeussClient && window.SeussClient.setAutoDrive(true)`);
 await evalJs(
   `window.SeussClient && window.SeussClient.setSettings({ aggression: ${AGG}, safety: ${SAFE}, lookahead: ${LOOK}, useJumps: true, quality: "${QUALITY}" })`,
 );
+if (NC) {
+  await evalJs(`window.SeussClient && window.SeussClient.setNoCollisions(true)`);
+}
 await sleep(300);
 console.log(
   "autoDrive:",
@@ -184,6 +188,9 @@ const diag = await evalJs(`(() => {
     workers: window.__ptWorkers || 0,
     msgs: window.__ptMsgs || 0,
     canvases: [...document.querySelectorAll("canvas")].map((c) => c.id),
+    noCollisions: window.SeussClient?.state.on.noCollisions ?? null,
+    flying: window.SeussClient?.telemetry.path?.flying ?? null,
+    gates: window.SeussClient?.telemetry.line?.checkpoints ?? null,
     hudText: document.querySelector("#pt-hud")?.innerText ?? null,
     hudStyle: (() => {
       const h = document.querySelector("#pt-hud");
@@ -313,6 +320,7 @@ for (let i = 0; i < MAX_SECONDS * 2; i++) {
       lapTime: p?.lapTime || 0,
       remaining: p?.remaining || 0,
       onRoad: p?.onRoad ?? null,
+      flying: p?.flying ?? null,
       error: p?.error || null,
       rec: p?.recoveries || 0,
       stuck: !!p?.stuck,
@@ -358,6 +366,7 @@ for (let i = 0; i < MAX_SECONDS * 2; i++) {
     }
   }
 }
+const runsAfter = await evalJs(`window.SeussClient?.getRuns?.() ?? null`);
 const result = last
   ? {
       track: TRACK,
@@ -377,6 +386,8 @@ const result = last
       recoveries: last.rec,
       error: last.error,
       onRoad: last.onRoad,
+      flying: last.flying ?? null,
+      runs: runsAfter,
     }
   : { track: TRACK, name: trackName, finished: false, error: "no car state" };
 console.log("RESULT " + JSON.stringify(result));
