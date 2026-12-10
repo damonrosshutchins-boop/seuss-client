@@ -6,7 +6,7 @@ The original game is by Kodub. This copy is for personal, single-player use. The
 
 **Live site:** <https://damonrosshutchins-boop.github.io/seuss-client/>
 
-**Read this first:** No Collisions is an assisted, off-road cheat that flies through walls. Normal Auto Drive follows the Track 1 road through all three gates. Low can finish with an assisted No Collisions fly at the raised finish gate; a clean lap is still open. **Auto Win** finishes all 12 official tracks with an assisted fly; the custom `sus` track reaches its gates but its finish line does not trigger. It is a cheat, not a clean lap and not a TAS WR replay: the tested public TAS WR inputs are for PolyTrack 0.6.3 and do not fit this 0.4.1 copy. The copied game files have no license.
+**Read this first:** No Collisions is an assisted, off-road cheat that flies through walls. **Auto Drive** and **Auto Win** use an assisted gate fly at 55 m/s. They finish the 12 official tracks; the custom `sus` track reaches its gates but its finish line does not trigger. These are cheats, not clean laps and not TAS WR replays: the tested public TAS WR inputs are for PolyTrack 0.6.3 and do not fit this 0.4.1 copy. The copied game files have no license.
 
 ## Start the game locally
 
@@ -53,9 +53,9 @@ The GUI follows the Meteor Client layout:
 
 | Module | What it does |
 | --- | --- |
-| Auto Drive | Builds a racing line through every checkpoint and follows it. Toggle key V. Has quality, aggression, wall margin, lookahead and jumps settings. It keeps normal collisions unless No Collisions or No Clip is on. With either module on, it flies straight to the checkpoint gates. |
+| Auto Drive | Flies through every checkpoint and the finish at 55 m/s, with collisions off. Same assisted gate fly as Auto Win. Toggle key V. Any driving key cancels. The run is marked assisted. |
 | Auto Win | One click: resets the run and flies through every checkpoint and the finish at 55 m/s. Finishes the 12 official tracks; the custom `sus` track reaches its gates but its finish line does not trigger. It is an assisted cheat run, not a TAS WR replay. The row shows the fastest known TAS WR time for the current track. Click it again, or click Reset Run, to stop. |
-| Speed | Multiplies the engine force (1x to 8x). Auto Drive uses the base force. |
+| Speed | Multiplies the engine force (1x to 8x). |
 | Auto Checkpoint | Teleports through every checkpoint and then the finish line. |
 | Instant Finish | Jumps through all checkpoints and finishes the run. |
 | Teleport to Next | Moves the car to the next checkpoint once. |
@@ -64,7 +64,7 @@ The GUI follows the Meteor Client layout:
 | Freeze Timer | Stops the race timer while the car moves. |
 | No Clip | Passes through walls and objects. The car keeps its gravity and can still drive. |
 | No Collisions | Passes through walls and obstacles. The car keeps its gravity and can still drive. |
-| Path Overlay | Shows the racing line, speed colors, brake/apex/turn/jump markers, checkpoints, the target and the predicted path. O toggles it; P cycles line only, line + markers and full debug. L toggles the profiler. |
+| Path Overlay | Shows saved ghost paths, the next checkpoint and the target. O toggles it. L toggles the profiler. |
 | HUD | Shows the active modules on screen. |
 | FPS Counter | Shows the average FPS and the 1% low FPS on the HUD. The 1% low is the average FPS of the slowest 1% of frames in the last 600 frames. |
 | HUD Layout | Drag, resize, recolor, scale and fade the HUD panel. Turn on Move HUD, close the menu and drag. Width, height, background, text and accent colors save. |
@@ -109,7 +109,7 @@ The Input Display reads the worker control state and the pressed W, A, S, D and 
 
 The Telemetry Graph draws the whole run: speed (green), steering (cyan) and drift angle (purple). Drift is the angle between the movement direction and the car heading. A run with no data shows a short hint. **Clear graph** empties the current run graph.
 
-The Racing Line overlay also has **Best run path** and **Your run path** switches. The best path is the loaded ghost path (dashed cyan); your path is the current run (white). These lines need the game's camera matrices and are drawn on the 2D overlay.
+The Path Overlay also has **Best run path** and **Your run path** switches. The best path is the loaded ghost path (dashed cyan); your path is the current run (white). These lines need the game's camera matrices and are drawn on the 2D overlay.
 
 The HUD Layout module has X, Y, width, height, scale, opacity and three colors. Turn on **Move HUD**, close the menu, then drag the panel. Drag the corner handle to resize. Width and height at 0 use the content size. The layout saves with the other settings and survives a reload. The Reset layout button puts the HUD back at the top left. The colors change the whole panel, not each line.
 
@@ -147,9 +147,7 @@ Open **Advanced** in the menu tabs, or scroll to the **Advanced** panel at the e
 
 **Car and world:** Car swap changes the handling preset (stock, light, heavy, drift, tiny, giant); it does not change the 3D car model. Mass, friction and size change live. Size changes the collision and handling scale, not the visible body shape; the worker limits size to 0.5x–2x. Obstacle remover and Wall remover share the collision-off flag, so either removes both object and wall collisions; the visible meshes stay. Shortcut painter places boost pads and ramps. Click the track or use **At car**. Pads stay on the track where you place them. **Reset pads** removes the pads on the current track; **Reset all** removes every pad. A pad is a 2D marker that applies a real forward or upward impulse when the car passes; it is not a new 3D ramp. Ghost collisions push your car away from the loaded ghost and shift the ghost marker; the ghost is a saved replay, so it cannot be pushed permanently.
 
-**Assists:** Perfect-turn assist steers through corners while you control speed. Auto-brake brakes before corners while you steer. Both use the worker's racing controller in assist mode.
-
-**Hotkeys:** H air brake, N nitro, K checkpoint skip (practice only), Y restart keep speed, J loop point. The old V, O, P, L, C and . keys still work.
+**Hotkeys:** H air brake, N nitro, K checkpoint skip (practice only), Y restart keep speed, J loop point. The old V, O, L, C and . keys still work.
 
 ## Script mods
 
@@ -187,57 +185,22 @@ Limits: 128 KB per mod and 10 mods. URL mods need CORS. A mod has full page acce
 - The headless test browser did not encode a WebM file; it returned no data for canvas clips. Clip recording needs a normal browser. The PNG screenshot path was tested.
 - The HUD colors change the panel background, text and accent, not each line.
 - Assisted runs and DNF attempts are saved but are not used for the best time or best splits.
+- Auto Drive and Auto Win are assisted gate flies. They pass through walls, so they cannot set a clean best time. The custom `sus` track reaches its gates but its finish line does not trigger.
 - Car swap is a handling preset, not a 3D model swap. Size changes collisions and handling, not the visible body. Obstacle and wall removal change collisions only; the visible meshes stay.
 - Shortcut pads are 2D markers with an impulse, not 3D ramps. Pads save with the track where you place them, and they only show and fire on that track. **Reset pads** removes the current track's pads; **Reset all** removes every pad. Old pads without a track move to the last track on load. Ghost collisions push your car and the ghost marker; a saved ghost cannot be moved permanently.
 - Tool-assisted rewind and road magnet restart at the last safe point. The worker does not keep full state snapshots.
 - Best-segment stitcher builds a theoretical ghost from saved clean ghost samples. It is not a real driven run.
 - Input playback overrides the controls. It is exact to the recorded 5-frame samples, not to every physics frame.
 
-## Auto Drive and the path overlay
+## Auto Drive and Auto Win
 
-Auto Drive plans one line for the whole track: start, every checkpoint in order, then the finish. It uses A* over the road cells, including every tile of the long slopes and turns, resamples the route, then moves points sideways to reduce curvature. The sample spacing and the number of smoothing passes come from the **Quality** setting. On the road cells, the line stays inside the road width minus the wall margin. A forward and backward speed profile gives the grip-limited corner speed and the braking points.
+Auto Drive and Auto Win use one assisted gate fly. The controller aims at the next checkpoint gate, then the finish, at 55 m/s. The car passes through walls. The run is marked assisted and is not used for the best time.
 
-A pure-pursuit controller follows the line with a speed-dependent lookahead. A PI loop sets throttle and brake. The controller counter-steers when the car slides and reverses when it stays off the road for too long. It does not reverse only because the car is slow. It sends a clear error to the overlay when the track data cannot be read or the car flips. The speed module is ignored while Auto Drive is on.
+Auto Drive is a toggle (V). It flies from the car's current position. Auto Win is a one-click action. It resets the run and flies from the start. Both use the same code; there is no separate A* line and no line planner.
 
-Low quality uses the same steering and speed control as medium. It looks at the next path points and shortens the lookahead when the line turns hard. It builds a 4 m line in one pass, so it plans faster. A short ray scan finds walls and objects ahead. The rays follow the planned road height, so a slope is not reported as a wall. The controller brakes only when the car is above the speed that the next section allows, or when the path is blocked. It does not hold the brake for the whole lap.
+All 12 official tracks finish with every checkpoint and an assisted flag. The custom `sus` track reaches 6/6 gates but its finish line does not trigger. The Auto Drive batch finished the same 12 tracks. Auto Drive times are close to the Auto Win table; Track 1 took 21.8 s.
 
-The line is planned once from the car's spawn and is not rebuilt during a run. There is no gate rescue and no teleport. If the car stays off the road for too long, the controller reverses for a short time; it does not move the car to a gate and does not plan a new line. The overlay counts these reverse recoveries. The gate point uses the gate's road height, not the next cell height, so the line does not climb a step at the gate. A steep ramp that is not on a gate can still stop the car. The separate **Auto Checkpoint** module teleports through the gates by design. It is not part of Auto Drive; turn it off for a line run.
-
-The game steps physics at 1000 Hz. The controller only runs at 60 Hz and the overlay path is sent at 15 Hz. A* uses a binary heap. Jump directions are built once, jumps are only tried at the edge of the road, and ray results are cached. The line is stored in typed arrays, distances are squared, the remaining time is a suffix array, and the control loop reuses its vectors. A track line is cached by track and settings. A second plan on the same track reuses the cached line instead of running the A* search again. The table shows first-plan times.
-
-The path overlay uses the game camera matrices and a 2D canvas. It adds no Three.js objects and creates no garbage per frame.
-
-- The line color is the planned speed: red is slow, yellow is medium, green is fast. The color blind palette uses orange and blue.
-- The white ring is the lookahead target.
-- BRAKE, TURN and APEX markers show the brake points, turn-in points and apexes. JUMP marks a drop.
-- Checkpoint rings show the next checkpoint in green.
-- The dashed cyan line is a 1.8 second prediction from the current speed and steering.
-- The faint dashed line is the raw centerline before the line is moved sideways.
-- The **Best run path** (dashed cyan) and **Your run path** (white) compare your line with the loaded ghost.
-- The panel shows live speed and target speed, the lap estimate, the time left, the next checkpoint and the distance to the next brake point.
-- The profiler (L) shows the last, average and worst plan time, the last, average and worst control time, the quality and whether the line came from the cache.
-
-The overlay settings are in the HUD tab. They cover the line width, opacity, distance ahead, palette, target, markers, checkpoints, alternative path, predicted path, profiler and the three display modes. The browser saves them. O shows or hides the overlay; P changes the mode; L shows or hides the profiler.
-
-Settings in the Auto Drive module: quality, aggression, wall margin, lookahead and use jumps. Quality has three levels:
-
-| Quality | Line points on track 0 | Plan time, this machine |
-| --- | --- | --- |
-| Low | 300 | 76–108 ms |
-| Medium | 299 | 85–175 ms |
-| High | 404 | 329 ms |
-
-The control loop averaged 0.12 to 0.23 ms per 60 Hz tick in the profiler. The worst spike was 1.3 ms on the high-quality run. These are headless numbers from `diag.png` runs; a real GPU run can differ.
-
-Auto Drive uses normal collisions unless the **No Collisions** or **No Clip** module is on. With either module on, the wheel contact is off, so normal steering does nothing. Auto Drive then flies the car straight to the next checkpoint gate and keeps the car upright. The car starts from the gate, does not flip, and passes every checkpoint without a teleport. This is a cheat mode: the car passes through walls. Moon Gravity only changes the car gravity; it does not change the steering or the collisions. A No Collisions or No Clip run is marked assisted in Run History. The Track 1 finish gate sits above the road, so a normal low lap cannot finish. Use No Collisions; Auto Drive then flies the gates and finishes, and the run is assisted.
-
-**Known limit:** With normal collisions, Auto Drive is not yet a clean lap bot. Low cannot reach the raised Track 1 finish gate by road. Normal low is still not reliable and can flip before the finish. The only low finish is the helped fly: with No Collisions on, Auto Drive flies the gates and finishes Track 1 in about 52.8 s; the run is marked assisted. The separate **Auto Win** button flies the gates at 55 m/s and finishes Track 1 in about 20.7 s; that run is also assisted. That is the limit. Medium runs cross the gates and then stop or flip on the finish climb, about 20 m below the finish gate. The car can still stall, drive under the line at an elevated section, or flip after the gates. The start is stable: the car starts on the road and does not flip at the start gate. There is no gate rescue and no line rebuild. The line, the speed profile, the overlay and the profiler work. The clean-lap result is still open. The all-track test has not finished a clean lap. The 22.293 s Track 1 record is xtuov's PolyTrack 0.6 run. This copy is PolyTrack 0.4.1. The public 0.6.3 TAS input does not fit this copy; in the headless test it reached the first gate and then left the line. The under-26 target and the other-track tuning need a 0.6.3 build or a 0.4.1 reference run.
-
-Medium quality, Track 1, normal collisions, headless run: in one 106 s run the car crossed all three checkpoint gates at about 61 s, with 6 short reverse recoveries. It then reached the finish at ground level, about 20 m below the finish gate, and did not finish. In a second 75 s run it crossed the gates and flipped after the third gate. The line was planned once and was not rebuilt. This is not a clean time. Neither run had a "No usable line" error or a teleport. Short high-quality runs built one line and reached the first gate; they were not full laps.
-
-With No Collisions on, Auto Drive finishes track 1. The headless test result: finished, 52.8 s, 3/3 checkpoints, 0 jumps and no error. The car flies the gate route, not the racing line. The off-road counter ticks in this mode because the car is not on the road, and the overlay shows FLYING. A run with No Collisions is marked assisted in Run History and is not used for the best time. This is a cheat mode: the car passes through walls.
-
-`diag.png` shows the overlay, the profiler, the HUD and the FPS counter. Plan times vary between runs; the table gives the measured values.
+The path overlay no longer draws a planned racing line. It still draws saved ghost paths, the next checkpoint and the current target. The Auto Drive module has no quality, aggression, wall margin, lookahead or jump setting. There is no clean-lap controller in this build.
 
 ## Auto Win and the TAS WR
 
@@ -270,20 +233,20 @@ Auto Win headless test, one click on the real button for each track:
 | Track | Checkpoints | Fly time | Result |
 | --- | --- | --- | --- |
 | Track 1 | 3/3 | 20.7 s | finished, assisted |
-| Track 2 | 2/2 | 16.2 s | finished, assisted |
+| Track 2 | 2/2 | 16.1 s | finished, assisted |
 | Track 3 | 2/2 | 13.1 s | finished, assisted |
 | Track 4 | 3/3 | 27.5 s | finished, assisted |
-| Track 5 | 4/4 | 40.0 s | finished, assisted |
+| Track 5 | 4/4 | 39.9 s | finished, assisted |
 | Track 6 | 4/4 | 38.6 s | finished, assisted |
 | Track 7 | 2/2 | 15.5 s | finished, assisted |
-| Track 8 | 8/8 | 65.4 s | finished, assisted |
+| Track 8 | 8/8 | 65.3 s | finished, assisted |
 | Track 9 | 2/2 | 50.2 s | finished, assisted |
 | Track 10 | 10/10 | 49.6 s | finished, assisted |
-| sus (custom) | 6/6 | over 90 s | finish line did not trigger |
-| Track 12 | 2/2 | 25.3 s | finished, assisted |
+| sus (custom) | 6/6 | over 96 s | finish line did not trigger |
+| Track 12 | 2/2 | 25.2 s | finished, assisted |
 | Track 13 | 4/4 | 31.2 s | finished, assisted |
 
-All 12 official tracks finish with all checkpoints and an assisted flag. The custom "sus" track reaches its 6 checkpoints but its finish line does not trigger for the fly; the test stopped at 90 s. These are headless PWA times; a real GPU run can differ by a few tenths.
+All 12 official tracks finish with all checkpoints and an assisted flag. The custom "sus" track reaches its 6 checkpoints but its finish line does not trigger for the fly; the test stopped at 100 s. These are headless PWA times; a real GPU run can differ by a few tenths.
 
 ## Custom car
 

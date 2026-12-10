@@ -500,8 +500,6 @@
     if (S.time.scale !== 1) bits.push(S.time.scale.toFixed(2) + "x");
     if (S.time.paused) bits.push("PAUSED");
     if (S.practice.on) bits.push("PRACTICE");
-    if (S.assist.perfectTurn) bits.push("TURN");
-    if (S.assist.autoBrake) bits.push("BRAKE");
     statusEl.textContent = bits.join("  ");
   }
   setInterval(updateExtraHud, 100);
@@ -1006,31 +1004,6 @@
       ),
     );
 
-    body.appendChild(section("Assists"));
-    body.appendChild(
-      toggleState(
-        "Perfect-turn assist",
-        "Auto-steers through corners. You control the speed.",
-        () => !!S.assist.perfectTurn,
-        (on) => {
-          S.assist.perfectTurn = on;
-          send({ messageType: 128, steer: on, brake: !!S.assist.autoBrake });
-          if (on) assisted();
-        },
-      ),
-    );
-    body.appendChild(
-      toggleState(
-        "Auto-brake",
-        "Brakes before corners. Steering stays with you.",
-        () => !!S.assist.autoBrake,
-        (on) => {
-          S.assist.autoBrake = on;
-          send({ messageType: 128, steer: !!S.assist.perfectTurn, brake: on });
-          if (on) assisted();
-        },
-      ),
-    );
     body.appendChild(
       item(
         "Practice loop hotkeys",

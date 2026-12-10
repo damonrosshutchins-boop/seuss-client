@@ -1177,6 +1177,7 @@
         runDone = false;
         assistedRun =
           !!state.on.autoWin ||
+          !!state.on.autoDrive ||
           !!state.on.autoCheckpoint ||
           !!state.on.noCollisions ||
           !!state.on.noClip ||
@@ -1248,10 +1249,9 @@
       id: "autoDrive",
       cat: "Movement",
       name: "Auto Drive",
-      desc: "Builds the fastest racing line through every checkpoint. Toggle key V. Any driving key cancels.",
+      desc: "Flies through every checkpoint and the finish at 55 m/s, with collisions off. Same assisted gate fly as Auto Win. Toggle key V. Any driving key cancels. The run is marked assisted.",
       kind: "toggle",
       icon: "route",
-      settings: makeAutoDriveControls,
     },
     {
       id: "autoWin",
@@ -1416,7 +1416,7 @@
       id: "pathOverlay",
       cat: "HUD",
       name: "Path Overlay",
-      desc: "Show the planned racing line, speed colors, markers and predicted path. O toggles, P changes the mode.",
+      desc: "Show saved ghost paths, the next checkpoint and the current target. O toggles.",
       kind: "custom",
       icon: "route",
       render: makeOverlayControls,
@@ -1582,7 +1582,7 @@
     }
     if (id === "autoDrive") {
       send({ messageType: 107, autoDrive: value });
-      sendAutoSettings();
+      if (value) assistedRun = true;
     }
     if (id === "noClip") {
       send({ messageType: 108, noClip: value });
@@ -1960,78 +1960,6 @@
     });
     wrap.append(input, value);
     return wrap;
-  }
-
-  function makeAutoDriveControls(box) {
-    const qualityRow = document.createElement("label");
-    qualityRow.className = "pt-auto-row";
-    const qualityName = document.createElement("span");
-    qualityName.textContent = "Quality";
-    const quality = document.createElement("select");
-    quality.className = "pt-select";
-    for (const value of ["low", "medium", "high"]) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = value.charAt(0).toUpperCase() + value.slice(1);
-      option.selected = state.auto.quality === value;
-      quality.appendChild(option);
-    }
-    quality.addEventListener("change", () => {
-      state.auto.quality = ["low", "medium", "high"].includes(quality.value)
-        ? quality.value
-        : "medium";
-      save();
-      sendAutoSettings();
-      toast("Auto Drive quality: " + state.auto.quality);
-    });
-    qualityRow.append(qualityName, quality);
-    box.append(qualityRow);
-    const row = (key, label, min, max, step, unit) => {
-      const wrap = document.createElement("label");
-      wrap.className = "pt-auto-row";
-      const name = document.createElement("span");
-      name.textContent = label;
-      const input = document.createElement("input");
-      input.type = "range";
-      input.min = String(min);
-      input.max = String(max);
-      input.step = String(step);
-      input.value = String(state.auto[key]);
-      const value = document.createElement("b");
-      value.textContent = state.auto[key] + unit;
-      input.addEventListener("input", () => {
-        state.auto[key] = Number(input.value);
-        value.textContent = state.auto[key] + unit;
-        save();
-        sendAutoSettings();
-      });
-      wrap.append(name, input, value);
-      return wrap;
-    };
-    box.append(
-      row("aggression", "Aggression", 0, 100, 5, "%"),
-      row("safety", "Wall margin", 1, 10, 1, " m"),
-      row("lookahead", "Lookahead", 6, 30, 1, " m"),
-    );
-    const jumps = document.createElement("label");
-    jumps.className = "pt-auto-row pt-auto-check";
-    const check = document.createElement("input");
-    check.type = "checkbox";
-    check.checked = !!state.auto.useJumps;
-    check.addEventListener("change", () => {
-      state.auto.useJumps = check.checked;
-      save();
-      sendAutoSettings();
-    });
-    const text = document.createElement("span");
-    text.textContent = "Use jumps and boosts";
-    jumps.append(check, text);
-    box.append(jumps);
-    const note = document.createElement("div");
-    note.className = "pt-auto-note";
-    note.textContent =
-      "Auto Drive keeps normal collisions so the car stays on the road. Quality trades line accuracy for speed: low is fastest, high is smoothest. No boost pads in this game. In Moon Gravity, W and S push forward and back. Press V to toggle; any driving key cancels.";
-    box.append(note);
   }
 
   function makeSkyControls(box) {
@@ -4175,20 +4103,6 @@
           return;
         }
       }
-      if (!state.open && event.code === "KeyP") {
-        const tag = event.target && event.target.tagName;
-        if (tag !== "INPUT" && tag !== "TEXTAREA") {
-          event.preventDefault();
-          state.overlay.mode = (state.overlay.mode + 1) % 3;
-          save();
-          renderPanels();
-          toast(
-            "Overlay: " +
-              ["line only", "line + markers", "full debug"][state.overlay.mode],
-          );
-          return;
-        }
-      }
       if (
         !state.open &&
         state.on.autoDrive &&
@@ -4436,91 +4350,17 @@
       wrap.append(input, text);
       return wrap;
     };
-    const sliderRow = (label, key, min, max, step, unit) => {
-      const wrap = document.createElement("label");
-      wrap.className = "pt-auto-row";
-      const name = document.createElement("span");
-      name.textContent = label;
-      const input = document.createElement("input");
-      input.type = "range";
-      input.min = String(min);
-      input.max = String(max);
-      input.step = String(step);
-      input.value = String(state.overlay[key]);
-      const value = document.createElement("b");
-      value.textContent = state.overlay[key] + unit;
-      input.addEventListener("input", () => {
-        state.overlay[key] = Number(input.value);
-        value.textContent = state.overlay[key] + unit;
-        save();
-      });
-      wrap.append(name, input, value);
-      return wrap;
-    };
-    const modeRow = document.createElement("label");
-    modeRow.className = "pt-auto-row";
-    const modeName = document.createElement("span");
-    modeName.textContent = "Mode (P)";
-    const mode = document.createElement("select");
-    mode.className = "pt-select";
-    for (const [value, label] of [
-      [0, "Line only"],
-      [1, "Line + markers"],
-      [2, "Full debug"],
-    ]) {
-      const option = document.createElement("option");
-      option.value = String(value);
-      option.textContent = label;
-      option.selected = state.overlay.mode === value;
-      mode.appendChild(option);
-    }
-    mode.addEventListener("change", () => {
-      state.overlay.mode = Number(mode.value) || 0;
-      save();
-    });
-    modeRow.append(modeName, mode);
-    const paletteRow = document.createElement("label");
-    paletteRow.className = "pt-auto-row";
-    const paletteName = document.createElement("span");
-    paletteName.textContent = "Palette";
-    const palette = document.createElement("select");
-    palette.className = "pt-select";
-    for (const [value, label] of [
-      ["speed", "Red / yellow / green"],
-      ["colorblind", "Orange / blue (color blind)"],
-    ]) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      option.selected = state.overlay.palette === value;
-      palette.appendChild(option);
-    }
-    palette.addEventListener("change", () => {
-      state.overlay.palette = palette.value === "colorblind" ? "colorblind" : "speed";
-      save();
-    });
-    paletteRow.append(paletteName, palette);
     box.append(
       checkRow("Show overlay (O)", "on"),
-      modeRow,
-      sliderRow("Line width", "width", 1, 8, 0.2, " px"),
-      sliderRow("Opacity", "opacity", 0.2, 1, 0.05, ""),
-      sliderRow("Distance ahead", "ahead", 40, 400, 10, " m"),
-      paletteRow,
-      checkRow("Always on top", "alwaysTop"),
       checkRow("Target point", "target"),
-      checkRow("Brake / apex / turn markers", "markers"),
-      checkRow("Checkpoints", "checkpoints"),
-      checkRow("Alternative path", "alt"),
       checkRow("Best run path", "bestPath"),
       checkRow("Your run path", "yourPath"),
-      checkRow("Predicted path", "predicted"),
       checkRow("Profiler (L)", "profiler"),
     );
     const note = document.createElement("div");
     note.className = "pt-auto-note";
     note.textContent =
-      "O shows or hides the overlay. P cycles the display mode. L shows or hides the plan and control timings. The line uses the game camera, so it needs no extra 3D objects.";
+      "O shows or hides the overlay. L shows or hides the control timings. The overlay uses the game camera, so it needs no extra 3D objects.";
     box.append(note);
   }
 
@@ -4881,7 +4721,7 @@
     drawEffects(ctx, w, h);
     drawRunOverlays(ctx, w, h);
     if (o.profiler && fresh && drive.prof) drawProfiler(ctx, drive.prof);
-    if (!state.on.autoDrive || !o.on) return;
+    if (!(state.on.autoDrive || state.on.autoWin) || !o.on) return;
     if (!fresh) return;
     const mode = Math.max(0, Math.min(2, o.mode | 0));
     const full = mode >= 2;
@@ -4913,7 +4753,26 @@
     }
     const path = drive.path;
     if (!path || path.length < 2) {
-      panel("AUTO DRIVE", ["Planning racing line..."]);
+      const t = drive.target;
+      const car = telemetry.car && telemetry.car.position;
+      const at = t ? projectPoint(t.x, t.y + 0.8, t.z) : null;
+      if (o.target && at) {
+        ctx.strokeStyle = "#5cffa0";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, 11, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = "#5cffa0";
+        ctx.fill();
+      }
+      const dist = t && car ? Math.hypot(t.x - car.x, t.y - car.y, t.z - car.z) : null;
+      panel(state.on.autoWin ? "AUTO WIN" : "AUTO DRIVE", [
+        "CP " + (Number(drive.index) || 0) + " / " + (Number(drive.total) || 0),
+        "Target " + (dist === null ? "-" : dist.toFixed(0) + " m"),
+        "Speed " + (Number(drive.speed) || 0) + " / " + (Number(drive.targetSpeed) || 0) + " km/h",
+      ]);
       return;
     }
     const lineIndex = Number(drive.lineIndex) || 0;
