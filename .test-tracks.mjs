@@ -379,7 +379,6 @@ for (let i = 0; i < MAX_SECONDS * 2; i++) {
       flying: p?.flying ?? null,
       error: p?.error || null,
       rec: p?.recoveries || 0,
-      stuck: !!p?.stuck,
       total: p?.total || 0,
       line: p?.lineTotal || 0,
       prof: p?.prof || null,

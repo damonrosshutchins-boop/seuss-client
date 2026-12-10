@@ -30,6 +30,20 @@
   S.practice = Object.assign({ on: false, loop: false, pointSet: false }, S.practice || {});
   S.input = Object.assign({ recording: false, playing: false, data: null }, S.input || {});
   S.pads = Array.isArray(S.pads) ? S.pads : [];
+  // Old saves have no track on the pads. Put them on the last track, so they
+  // do not show on every other track.
+  const startTrack = String(C.getCurrentTrack() || "").slice(0, 40);
+  if (startTrack) {
+    let moved = false;
+    for (const pad of S.pads) {
+      pad.at = 0;
+      if (!pad.track) {
+        pad.track = startTrack;
+        moved = true;
+      }
+    }
+    if (moved) save();
+  }
   S.on = S.on || {};
   for (const key of [
     "wallRide",
@@ -213,9 +227,23 @@
   }
 
   // ---------- shortcut pads ----------
+  function trackName() {
+    return String(C.getCurrentTrack() || "").slice(0, 40);
+  }
+  function padIsHere(pad) {
+    const track = trackName();
+    return !pad.track || !track || pad.track === track;
+  }
   function addPad(x, y, z, type) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
-    S.pads.push({ x, y: Number(y) || 0, z, type: type === "ramp" ? "ramp" : "boost", at: 0 });
+    S.pads.push({
+      x,
+      y: Number(y) || 0,
+      z,
+      type: type === "ramp" ? "ramp" : "boost",
+      track: trackName(),
+      at: 0,
+    });
     if (S.pads.length > 120) S.pads.shift();
     save();
     render();
@@ -233,11 +261,25 @@
     const z = car.position.z + Math.cos(yaw) * 8;
     if (addPad(x, car.position.y, z, paint.type)) toast("Pad placed ahead of the car");
   }
-  function clearPads() {
-    S.pads = [];
+  function resetPads(scope) {
+    const here = trackName();
+    const before = S.pads.length;
+    if (scope === "all") S.pads = [];
+    else S.pads = S.pads.filter((pad) => !padIsHere(pad));
+    const removed = before - S.pads.length;
     save();
     render();
-    toast("Shortcut pads cleared");
+    if (!removed) {
+      toast("No pads to reset");
+      return;
+    }
+    toast(
+      removed +
+        " pad" +
+        (removed === 1 ? "" : "s") +
+        " reset" +
+        (scope === "all" || !here ? " on all tracks" : " on this track"),
+    );
   }
   const paint = { mode: false, type: "boost" };
   function togglePaintMode() {
@@ -484,6 +526,7 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
     for (const pad of S.pads) {
+      if (!padIsHere(pad)) continue;
       const pt = C.projectPoint(pad.x, pad.y + 0.25, pad.z);
       if (!pt) continue;
       ctx.save();
@@ -514,6 +557,7 @@
 
     // Shortcut pads.
     for (const pad of S.pads) {
+      if (!padIsHere(pad)) continue;
       const dx = car.position.x - pad.x;
       const dz = car.position.z - pad.z;
       if (dx * dx + dz * dz < 100 && t - (pad.at || 0) > 1200) {
@@ -908,10 +952,16 @@
         if (on) assisted();
       }),
     );
+    const padsHere = S.pads.filter((pad) => padIsHere(pad)).length;
     body.appendChild(
       item(
         "Shortcut painter",
-        "Place a boost pad or ramp. Click the track, or place one ahead of the car. Pads are 2D markers with a real impulse.",
+        "Place a boost pad or ramp. " +
+          (padsHere ? padsHere + " pad" + (padsHere === 1 ? "" : "s") + " on this track. " : "") +
+          (S.pads.length > padsHere
+            ? S.pads.length - padsHere + " on other tracks. "
+            : "") +
+          "Click the track, or place one ahead of the car. Pads are 2D markers with a real impulse.",
         (() => {
           const wrap = el("div", "pt-extra-row");
           const sel = document.createElement("select");
@@ -930,7 +980,15 @@
             togglePaintMode();
           });
           if (paint.mode) modeBtn.classList.add("pt-on");
-          wrap.append(sel, modeBtn, btn("At car", paintAtCar), btn("Clear", clearPads));
+          const reset = btn("Reset pads", () => resetPads("track"));
+          reset.disabled = padsHere === 0;
+          reset.title = "Remove the boost pads and ramps on this track";
+          wrap.append(sel, modeBtn, btn("At car", paintAtCar), reset);
+          if (S.pads.length > padsHere) {
+            const all = btn("Reset all", () => resetPads("all"));
+            all.title = "Remove every boost pad and ramp on every track";
+            wrap.append(all);
+          }
           return wrap;
         })(),
       ),

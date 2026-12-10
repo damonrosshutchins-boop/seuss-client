@@ -353,6 +353,16 @@
   transform: translateY(1px);
 }
 
+.pt-action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.pt-action:disabled:hover {
+  border-color: var(--pt-line);
+  background: var(--pt-panel);
+}
+
 /* Sliders */
 .pt-slider {
   display: flex;

@@ -396,6 +396,22 @@
           state.input.playing = false;
           toast("Input playback done");
           renderPanels();
+        } else if (data && data.messageType === 139) {
+          state.on.autoWin = false;
+          assistedRun = true;
+          const seconds = (Number(data.time) || 0) / 1000;
+          toast(
+            "Auto Win: " +
+              seconds.toFixed(2) +
+              " s, " +
+              (data.checkpoints || 0) +
+              "/" +
+              (data.total || 0) +
+              (data.timeout ? " stopped" : " assisted"),
+          );
+          status("Auto Win finished");
+          renderPanels();
+          updateHud();
         } else if (data && data.messageType === 10 && Array.isArray(data.carStates)) {
           // A ghost worker has no player car. Ignore its states, or the ghost
           // would replace the player and put false runs into the history.
@@ -562,6 +578,7 @@
     on: {
       speed: false,
       autoDrive: false,
+      autoWin: false,
       autoCheckpoint: false,
       moon: false,
       freeze: false,
@@ -713,12 +730,23 @@
     if (Array.isArray(saved.pads))
       state.pads = saved.pads
         .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.z))
-        .slice(0, 40);
+        .slice(0, 120)
+        .map((p) => ({
+          x: p.x,
+          y: Number(p.y) || 0,
+          z: p.z,
+          type: p.type === "ramp" ? "ramp" : "boost",
+          track: typeof p.track === "string" ? p.track.slice(0, 40) : "",
+          // at is a performance.now() value. A new page has a new clock.
+          at: 0,
+        }));
     if (typeof saved.ghostBump === "boolean") state.ghostBump = saved.ghostBump;
     if (Array.isArray(saved.trackList))
       state.trackList = saved.trackList.filter((t) => typeof t === "string").slice(0, 60);
     if (saved.trackMeta && typeof saved.trackMeta === "object") state.trackMeta = saved.trackMeta;
     if (saved.on && typeof saved.on === "object") Object.assign(state.on, saved.on);
+    // Auto Win is a one-shot action. A reload is never in the middle of one.
+    state.on.autoWin = false;
     // The worker owns the practice point and loop point. A reload has no point.
     state.practice.loop = false;
     state.practice.pointSet = false;
@@ -757,7 +785,7 @@
           time: { scale: state.time.scale, paused: false },
           assist: state.assist,
           practice: state.practice,
-          pads: state.pads,
+          pads: state.pads.map(({ x, y, z, type, track }) => ({ x, y, z, type, track })),
           ghostBump: state.ghostBump,
           trackList: state.trackList,
           trackMeta: state.trackMeta,
@@ -775,6 +803,40 @@
   } catch {
     // Storage can be blocked. Use the default.
   }
+  // Fastest known tool-assisted records for the official tracks of PolyTrack
+  // 0.6.3. This 0.4.1 copy replaces Track 11 with a custom track, and it cannot
+  // replay the inputs (the tracks and the car physics changed), so the table
+  // is only a reference for Auto Win.
+  const TAS_WR = {
+    1: { name: "Summer 1", time: 21.818 },
+    2: { name: "Winter 1", time: 16.959 },
+    3: { name: "Summer 2", time: 15.152 },
+    4: { name: "Summer 3", time: 20.152 },
+    5: { name: "Winter 3", time: 34.219 },
+    6: { name: "Summer 4", time: 33.992 },
+    7: { name: "Desert 1", time: 25.009 },
+    8: { name: "Summer 5", time: 49.577 },
+    9: { name: "Winter 2", time: 26.669 },
+    10: { name: "Summer 6", time: 36.92 },
+    11: { name: "Desert 2", time: 28.062 },
+    12: { name: "Desert 3", time: 20.15 },
+    13: { name: "Summer 7", time: 31.029 },
+  };
+  function tasTrackNumber() {
+    const match = /^Track\s+(\d+)\b/i.exec(currentTrack || "");
+    return match ? Number(match[1]) : 0;
+  }
+  function currentTasRecord() {
+    const number = tasTrackNumber();
+    return number ? TAS_WR[number] || null : null;
+  }
+  function tasNoteText() {
+    const record = currentTasRecord();
+    if (record)
+      return "TAS WR " + record.time.toFixed(3) + " s (0.6.3)";
+    return "No official TAS WR for this track";
+  }
+
   let runs = [];
   try {
     const stored = JSON.parse(localStorage.getItem(RUNS_KEY) || "[]");
@@ -1114,6 +1176,7 @@
         runWasLive = true;
         runDone = false;
         assistedRun =
+          !!state.on.autoWin ||
           !!state.on.autoCheckpoint ||
           !!state.on.noCollisions ||
           !!state.on.noClip ||
@@ -1189,6 +1252,17 @@
       kind: "toggle",
       icon: "route",
       settings: makeAutoDriveControls,
+    },
+    {
+      id: "autoWin",
+      cat: "Movement",
+      name: "Auto Win",
+      desc: "Fly through every gate and finish an official track. The tested 0.6.3 TAS WR inputs do not fit this 0.4.1 copy, so this is not a WR replay. The run is marked assisted.",
+      kind: "action",
+      icon: "flag",
+      action: "autoWin",
+      label: "Win",
+      note: tasNoteText,
     },
     {
       id: "speed",
@@ -3480,6 +3554,32 @@
     );
   }
 
+  function startAutoWin() {
+    assistedRun = true;
+    state.on.autoWin = true;
+    save();
+    send({ messageType: 103 });
+    send({ messageType: 138, on: true, speed: 55 });
+    const record = currentTasRecord();
+    toast(
+      "Auto Win: assisted fly" +
+        (record ? " - TAS WR " + record.time.toFixed(3) + " s (0.6.3)" : ""),
+    );
+    status("Auto Win running");
+    renderPanels();
+    updateHud();
+  }
+
+  function stopAutoWin() {
+    state.on.autoWin = false;
+    save();
+    send({ messageType: 138, on: false });
+    toast("Auto Win stopped");
+    status("Auto Win off");
+    renderPanels();
+    updateHud();
+  }
+
   function makeModule(mod) {
     const row = document.createElement("div");
     row.className =
@@ -3490,6 +3590,12 @@
     const text = document.createElement("div");
     text.className = "pt-module-text";
     text.innerHTML = `<div class="pt-module-name">${mod.name}</div>`;
+    if (mod.note) {
+      const note = document.createElement("div");
+      note.className = "pt-auto-note";
+      note.textContent = mod.note();
+      text.appendChild(note);
+    }
     row.appendChild(text);
 
     if (mod.kind === "toggle") {
@@ -3527,10 +3633,17 @@
           toast("Teleported to next checkpoint");
           status("Sent teleport");
         } else if (mod.action === "reset") {
-          assistedRun = false;
+          // A mid-fly reset must not turn the assisted attempt into a clean DNF.
+          if (!state.on.autoWin) assistedRun = false;
+          state.on.autoWin = false;
           send({ messageType: 103 });
           toast("Run reset");
           status("Sent reset");
+          updateHud();
+          renderPanels();
+        } else if (mod.action === "autoWin") {
+          if (state.on.autoWin) stopAutoWin();
+          else startAutoWin();
         }
       });
       row.appendChild(button);
@@ -3677,6 +3790,7 @@
     hud.classList.toggle("pt-hidden", !state.on.hud);
     const lines = [];
     if (state.on.autoDrive) lines.push(["Auto Drive", "ON"]);
+    if (state.on.autoWin) lines.push(["Auto Win", "ON"]);
     if (state.on.speed) lines.push(["Speed", state.speed.toFixed(2).replace(/0$/, "") + "x"]);
     if (state.on.autoCheckpoint) lines.push(["Auto Checkpoint", "ON"]);
     if (state.on.noClip) lines.push(["No Clip", "ON"]);
@@ -3971,6 +4085,8 @@
         // Storage can be blocked. The run still records.
       }
       updateHud();
+      // The Auto Win note names the current track's TAS WR time.
+      renderPanels();
     },
     true,
   );
@@ -5056,6 +5172,11 @@
     },
     setFeature(id, on) {
       if (state.on[id] !== !!on) toggleModule(id);
+    },
+    winRun: () => startAutoWin(),
+    stopAutoWin: () => stopAutoWin(),
+    get autoWinActive() {
+      return !!state.on.autoWin;
     },
     toggleModule,
     applyCamera,

@@ -6,7 +6,7 @@ The original game is by Kodub. This copy is for personal, single-player use. The
 
 **Live site:** <https://damonrosshutchins-boop.github.io/seuss-client/>
 
-**Read this first:** No Collisions is an assisted, off-road cheat that flies through walls. Normal Auto Drive follows the Track 1 road through all three gates, but it does not yet finish the lap. The copied game files have no license.
+**Read this first:** No Collisions is an assisted, off-road cheat that flies through walls. Normal Auto Drive follows the Track 1 road through all three gates. Low can finish with an assisted No Collisions fly at the raised finish gate; a clean lap is still open. **Auto Win** finishes all 12 official tracks with an assisted fly; the custom `sus` track reaches its gates but its finish line does not trigger. It is a cheat, not a clean lap and not a TAS WR replay: the tested public TAS WR inputs are for PolyTrack 0.6.3 and do not fit this 0.4.1 copy. The copied game files have no license.
 
 ## Start the game locally
 
@@ -54,6 +54,7 @@ The GUI follows the Meteor Client layout:
 | Module | What it does |
 | --- | --- |
 | Auto Drive | Builds a racing line through every checkpoint and follows it. Toggle key V. Has quality, aggression, wall margin, lookahead and jumps settings. It keeps normal collisions unless No Collisions or No Clip is on. With either module on, it flies straight to the checkpoint gates. |
+| Auto Win | One click: resets the run and flies through every checkpoint and the finish at 55 m/s. Finishes the 12 official tracks; the custom `sus` track reaches its gates but its finish line does not trigger. It is an assisted cheat run, not a TAS WR replay. The row shows the fastest known TAS WR time for the current track. Click it again, or click Reset Run, to stop. |
 | Speed | Multiplies the engine force (1x to 8x). Auto Drive uses the base force. |
 | Auto Checkpoint | Teleports through every checkpoint and then the finish line. |
 | Instant Finish | Jumps through all checkpoints and finishes the run. |
@@ -144,7 +145,7 @@ Open **Advanced** in the menu tabs, or scroll to the **Advanced** panel at the e
 
 **Time and run control:** Time scale runs from 0.1x to 3x and applies to the whole worker simulation. Pause stops the worker; Step advances exactly one physics frame. Practice mode enables checkpoint skip (K), restart with speed and direction kept (Y), and a practice loop point (J). Best-segment stitcher takes the fastest checkpoint segment from each clean saved ghost and builds a theoretical best ghost; it is an overlay, not a new driven run. Input recorder saves throttle, brake and steering at 200 Hz and plays them back; it stores the session only and has no separate drift channel. Tool-assisted mode combines slow time, pause, step, restart, rewind to the last safe point, and re-record.
 
-**Car and world:** Car swap changes the handling preset (stock, light, heavy, drift, tiny, giant); it does not change the 3D car model. Mass, friction and size change live. Size changes the collision and handling scale, not the visible body shape; the worker limits size to 0.5x–2x. Obstacle remover and Wall remover share the collision-off flag, so either removes both object and wall collisions; the visible meshes stay. Shortcut painter places boost pads and ramps. Click the track or use **At car**. A pad is a 2D marker that applies a real forward or upward impulse when the car passes; it is not a new 3D ramp. Ghost collisions push your car away from the loaded ghost and shift the ghost marker; the ghost is a saved replay, so it cannot be pushed permanently.
+**Car and world:** Car swap changes the handling preset (stock, light, heavy, drift, tiny, giant); it does not change the 3D car model. Mass, friction and size change live. Size changes the collision and handling scale, not the visible body shape; the worker limits size to 0.5x–2x. Obstacle remover and Wall remover share the collision-off flag, so either removes both object and wall collisions; the visible meshes stay. Shortcut painter places boost pads and ramps. Click the track or use **At car**. Pads stay on the track where you place them. **Reset pads** removes the pads on the current track; **Reset all** removes every pad. A pad is a 2D marker that applies a real forward or upward impulse when the car passes; it is not a new 3D ramp. Ghost collisions push your car away from the loaded ghost and shift the ghost marker; the ghost is a saved replay, so it cannot be pushed permanently.
 
 **Assists:** Perfect-turn assist steers through corners while you control speed. Auto-brake brakes before corners while you steer. Both use the worker's racing controller in assist mode.
 
@@ -187,7 +188,7 @@ Limits: 128 KB per mod and 10 mods. URL mods need CORS. A mod has full page acce
 - The HUD colors change the panel background, text and accent, not each line.
 - Assisted runs and DNF attempts are saved but are not used for the best time or best splits.
 - Car swap is a handling preset, not a 3D model swap. Size changes collisions and handling, not the visible body. Obstacle and wall removal change collisions only; the visible meshes stay.
-- Shortcut pads are 2D markers with an impulse, not 3D ramps. Ghost collisions push your car and the ghost marker; a saved ghost cannot be moved permanently.
+- Shortcut pads are 2D markers with an impulse, not 3D ramps. Pads save with the track where you place them, and they only show and fire on that track. **Reset pads** removes the current track's pads; **Reset all** removes every pad. Old pads without a track move to the last track on load. Ghost collisions push your car and the ghost marker; a saved ghost cannot be moved permanently.
 - Tool-assisted rewind and road magnet restart at the last safe point. The worker does not keep full state snapshots.
 - Best-segment stitcher builds a theoretical ghost from saved clean ghost samples. It is not a real driven run.
 - Input playback overrides the controls. It is exact to the recorded 5-frame samples, not to every physics frame.
@@ -196,11 +197,11 @@ Limits: 128 KB per mod and 10 mods. URL mods need CORS. A mod has full page acce
 
 Auto Drive plans one line for the whole track: start, every checkpoint in order, then the finish. It uses A* over the road cells, including every tile of the long slopes and turns, resamples the route, then moves points sideways to reduce curvature. The sample spacing and the number of smoothing passes come from the **Quality** setting. On the road cells, the line stays inside the road width minus the wall margin. A forward and backward speed profile gives the grip-limited corner speed and the braking points.
 
-A pure-pursuit controller follows the line with a speed-dependent lookahead. A PI loop sets throttle and brake. The controller counter-steers when the car slides, reverses when it is stuck, and sends a clear error to the overlay when the track data cannot be read or the car flips. The speed module is ignored while Auto Drive is on.
+A pure-pursuit controller follows the line with a speed-dependent lookahead. A PI loop sets throttle and brake. The controller counter-steers when the car slides and reverses when it stays off the road for too long. It does not reverse only because the car is slow. It sends a clear error to the overlay when the track data cannot be read or the car flips. The speed module is ignored while Auto Drive is on.
 
-Low quality uses a shorter lookahead and a lower corner speed. It also looks at the next path points and shortens the lookahead again when the line turns hard. A short ray scan finds walls and objects ahead. The rays follow the planned road height, so a slope is not reported as a wall. The controller brakes only when the car is above the speed that the next section allows, or when the path is blocked. It does not hold the brake for the whole lap.
+Low quality uses the same steering and speed control as medium. It looks at the next path points and shortens the lookahead when the line turns hard. It builds a 4 m line in one pass, so it plans faster. A short ray scan finds walls and objects ahead. The rays follow the planned road height, so a slope is not reported as a wall. The controller brakes only when the car is above the speed that the next section allows, or when the path is blocked. It does not hold the brake for the whole lap.
 
-The line is planned once from the car's spawn and is not rebuilt during a run. There is no gate rescue and no teleport. If the car is stuck, the controller reverses for a short time; it does not move the car to a gate and does not plan a new line. The overlay counts these reverse recoveries. The separate **Auto Checkpoint** module teleports through the gates by design. It is not part of Auto Drive; turn it off for a line run.
+The line is planned once from the car's spawn and is not rebuilt during a run. There is no gate rescue and no teleport. If the car stays off the road for too long, the controller reverses for a short time; it does not move the car to a gate and does not plan a new line. The overlay counts these reverse recoveries. The gate point uses the gate's road height, not the next cell height, so the line does not climb a step at the gate. A steep ramp that is not on a gate can still stop the car. The separate **Auto Checkpoint** module teleports through the gates by design. It is not part of Auto Drive; turn it off for a line run.
 
 The game steps physics at 1000 Hz. The controller only runs at 60 Hz and the overlay path is sent at 15 Hz. A* uses a binary heap. Jump directions are built once, jumps are only tried at the edge of the road, and ray results are cached. The line is stored in typed arrays, distances are squared, the remaining time is a suffix array, and the control loop reuses its vectors. A track line is cached by track and settings. A second plan on the same track reuses the cached line instead of running the A* search again. The table shows first-plan times.
 
@@ -222,21 +223,67 @@ Settings in the Auto Drive module: quality, aggression, wall margin, lookahead a
 
 | Quality | Line points on track 0 | Plan time, this machine |
 | --- | --- | --- |
-| Low | 174 | 63–93 ms |
+| Low | 300 | 76–108 ms |
 | Medium | 299 | 85–175 ms |
 | High | 404 | 329 ms |
 
 The control loop averaged 0.12 to 0.23 ms per 60 Hz tick in the profiler. The worst spike was 1.3 ms on the high-quality run. These are headless numbers from `diag.png` runs; a real GPU run can differ.
 
-Auto Drive uses normal collisions unless the **No Collisions** or **No Clip** module is on. With either module on, the wheel contact is off, so normal steering does nothing. Auto Drive then flies the car straight to the next checkpoint gate and keeps the car upright. The car starts from the gate, does not flip, and passes every checkpoint without a teleport. This is a cheat mode: the car passes through walls. Moon Gravity only changes the car gravity; it does not change the steering or the collisions. A No Collisions or No Clip run is marked assisted in Run History.
+Auto Drive uses normal collisions unless the **No Collisions** or **No Clip** module is on. With either module on, the wheel contact is off, so normal steering does nothing. Auto Drive then flies the car straight to the next checkpoint gate and keeps the car upright. The car starts from the gate, does not flip, and passes every checkpoint without a teleport. This is a cheat mode: the car passes through walls. Moon Gravity only changes the car gravity; it does not change the steering or the collisions. A No Collisions or No Clip run is marked assisted in Run History. The Track 1 finish gate sits above the road, so a normal low lap cannot finish. Use No Collisions; Auto Drive then flies the gates and finishes, and the run is assisted.
 
-**Known limit:** With normal collisions, Auto Drive is not yet a clean lap bot. In two medium-quality and one low-quality headless run, the car crossed all three Track 1 checkpoint gates, but it did not finish. In one medium run it left the line at the finish climb and stopped 20 m below the finish gate; in the other it flipped after the third gate. One low run stopped at the base of the third gate, 10 m below the line; a later low run stopped at the second gate (cp 1). Low results vary. The car can still stall, drive under the line at an elevated section, or flip. The start is stable: the car starts on the road and does not flip at the start gate. There is no gate rescue and no line rebuild. The line, the speed profile, the overlay and the profiler work. The clean-lap result is still open. The all-track test has not finished a clean lap. The 22.293 s Track 1 record is xtuov's PolyTrack 0.6 run. This copy is PolyTrack 0.4.1. The public 0.6.3 TAS input does not start the car on this copy; the under-26 target and the other-track tuning need a 0.6.3 build or a 0.4.1 reference run.
+**Known limit:** With normal collisions, Auto Drive is not yet a clean lap bot. Low cannot reach the raised Track 1 finish gate by road. Normal low is still not reliable and can flip before the finish. The only low finish is the helped fly: with No Collisions on, Auto Drive flies the gates and finishes Track 1 in about 52.8 s; the run is marked assisted. The separate **Auto Win** button flies the gates at 55 m/s and finishes Track 1 in about 20.7 s; that run is also assisted. That is the limit. Medium runs cross the gates and then stop or flip on the finish climb, about 20 m below the finish gate. The car can still stall, drive under the line at an elevated section, or flip after the gates. The start is stable: the car starts on the road and does not flip at the start gate. There is no gate rescue and no line rebuild. The line, the speed profile, the overlay and the profiler work. The clean-lap result is still open. The all-track test has not finished a clean lap. The 22.293 s Track 1 record is xtuov's PolyTrack 0.6 run. This copy is PolyTrack 0.4.1. The public 0.6.3 TAS input does not fit this copy; in the headless test it reached the first gate and then left the line. The under-26 target and the other-track tuning need a 0.6.3 build or a 0.4.1 reference run.
 
-Medium quality, Track 1, normal collisions, headless run: in one 106 s run the car crossed all three checkpoint gates at about 61 s, with 6 short reverse recoveries. It then reached the finish at ground level, about 20 m below the finish gate, and did not finish. In a second 75 s run it crossed the gates and flipped after the third gate. The line was planned once and was not rebuilt. This is not a clean time. In one 120 s low-quality run the car crossed all three gates (174 points) and stopped at the base of the third gate, with 33 short reverse recoveries. A later 120 s low run stopped at the second gate with 52 recoveries. Low results vary. Neither run had a "No usable line" error or a teleport. Short high-quality runs built one line and reached the first gate; they were not full laps.
+Medium quality, Track 1, normal collisions, headless run: in one 106 s run the car crossed all three checkpoint gates at about 61 s, with 6 short reverse recoveries. It then reached the finish at ground level, about 20 m below the finish gate, and did not finish. In a second 75 s run it crossed the gates and flipped after the third gate. The line was planned once and was not rebuilt. This is not a clean time. Neither run had a "No usable line" error or a teleport. Short high-quality runs built one line and reached the first gate; they were not full laps.
 
 With No Collisions on, Auto Drive finishes track 1. The headless test result: finished, 52.8 s, 3/3 checkpoints, 0 jumps and no error. The car flies the gate route, not the racing line. The off-road counter ticks in this mode because the car is not on the road, and the overlay shows FLYING. A run with No Collisions is marked assisted in Run History and is not used for the best time. This is a cheat mode: the car passes through walls.
 
 `diag.png` shows the overlay, the profiler, the HUD and the FPS counter. Plan times vary between runs; the table gives the measured values.
+
+## Auto Win and the TAS WR
+
+**Auto Win** is an action in the Movement panel. One click resets the run and flies the car through every checkpoint and the finish at 55 m/s. The car passes through walls. The run is marked assisted in Run History and is not used for the best time. Click **Win** again, or click **Reset Run**, to stop. The row shows the fastest known TAS world record for the current track.
+
+The records are from the public PolyTrack 0.6.3 TAS projects. This copy is PolyTrack 0.4.1, so the two record inputs tested do not drive it: the 0.6.3 Summer 1 input reached the first gate and then left the line at the first jump; the Summer 2 input did not reach the first gate. The other 11 inputs were not tested. The tracks and the car physics changed between the versions. Auto Win therefore does not play the TAS inputs and does not claim a WR. It is a fast assisted fly; the time in the toast is the fly time, not a TAS time. The TAS WR time is a reference, not a target: the fly goes straight from gate to gate and does not follow the record path.
+
+TAS WR times (0.6.3) and the local track numbers:
+
+| Track | 0.6.3 track | TAS WR |
+| --- | --- | --- |
+| 1 | Summer 1 | 21.818 s |
+| 2 | Winter 1 | 16.959 s |
+| 3 | Summer 2 | 15.152 s |
+| 4 | Summer 3 | 20.152 s |
+| 5 | Winter 3 | 34.219 s |
+| 6 | Summer 4 | 33.992 s |
+| 7 | Desert 1 | 25.009 s |
+| 8 | Summer 5 | 49.577 s |
+| 9 | Winter 2 | 26.669 s |
+| 10 | Summer 6 | 36.920 s |
+| 11 | custom "sus" | none |
+| 12 | Desert 3 | 20.150 s |
+| 13 | Summer 7 | 31.029 s |
+
+The local track numbers come from the 0.5.0 track renames. Track 11 in this copy is the custom "sus" track, not Desert 2, so it has no TAS WR. Its note says "No official TAS WR for this track"; the other rows show the matching 0.6.3 time.
+
+Auto Win headless test, one click on the real button for each track:
+
+| Track | Checkpoints | Fly time | Result |
+| --- | --- | --- | --- |
+| Track 1 | 3/3 | 20.7 s | finished, assisted |
+| Track 2 | 2/2 | 16.2 s | finished, assisted |
+| Track 3 | 2/2 | 13.1 s | finished, assisted |
+| Track 4 | 3/3 | 27.5 s | finished, assisted |
+| Track 5 | 4/4 | 40.0 s | finished, assisted |
+| Track 6 | 4/4 | 38.6 s | finished, assisted |
+| Track 7 | 2/2 | 15.5 s | finished, assisted |
+| Track 8 | 8/8 | 65.4 s | finished, assisted |
+| Track 9 | 2/2 | 50.2 s | finished, assisted |
+| Track 10 | 10/10 | 49.6 s | finished, assisted |
+| sus (custom) | 6/6 | over 90 s | finish line did not trigger |
+| Track 12 | 2/2 | 25.3 s | finished, assisted |
+| Track 13 | 4/4 | 31.2 s | finished, assisted |
+
+All 12 official tracks finish with all checkpoints and an assisted flag. The custom "sus" track reaches its 6 checkpoints but its finish line does not trigger for the fly; the test stopped at 90 s. These are headless PWA times; a real GPU run can differ by a few tenths.
 
 ## Custom car
 

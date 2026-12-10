@@ -1,4 +1,4 @@
-const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, noClip: false, noCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0, timeScale: 1, paused: false, stepFrames: 0, airBrakeUntil: 0, driftLock: false, driftAngle: 25, nitroOn: false, nitroBar: 1, gravityDir: "down", wallRide: false, mass: 1, friction: 1, size: 1, assistSteer: false, assistBrake: false, inputRecording: false, inputFrames: [], inputPlay: null, inputPlayIndex: 0, practiceLoop: false, practicePoint: null, practiceJump: 0, bounceProof: false, momentum: false };
+const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, autoWin: false, autoWinSpeed: 55, autoWinFrames: 0, noClip: false, noCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0, timeScale: 1, paused: false, stepFrames: 0, airBrakeUntil: 0, driftLock: false, driftAngle: 25, nitroOn: false, nitroBar: 1, gravityDir: "down", wallRide: false, mass: 1, friction: 1, size: 1, assistSteer: false, assistBrake: false, inputRecording: false, inputFrames: [], inputPlay: null, inputPlayIndex: 0, practiceLoop: false, practicePoint: null, practiceJump: 0, bounceProof: false, momentum: false };
 
 function PT_MASS(body) {
   if (!body) return 900;
@@ -12,9 +12,9 @@ const PT_START_SPEED = 30;
 const PT_START_PIN = 8;
 const PT_MOON_GRAVITY = -1.62;
 
-// Quality trades planner work for speed. Low also widens the sample spacing.
+// Quality trades planner work for speed. Low builds one 4 m line pass; medium smooths three passes.
 const PT_QUALITY = {
-  low: { step: 7, passes: 1, half: 4, closed: 2500, budget: 6 },
+  low: { step: 4, passes: 1, half: 2, closed: 2500, budget: 8 },
   medium: { step: 4, passes: 3, half: 2, closed: 5000, budget: 15 },
   high: { step: 3, passes: 5, half: 1, closed: 9000, budget: 30 },
 };
@@ -14447,20 +14447,32 @@ function ptHeapPop(heap) {
               }
             }
             const last = route[route.length - 1];
-            const nextY = nextCells.length ? nextCells[0].y * 5 : last.y;
+            // The gate point sits on the gate center so the line does not
+            // climb a ramp step at the gate. The finish gets a road point
+            // before the gate center so the last leg follows the road and
+            // then rises to the finish gate.
+            const nextY = nextCp.position.y;
             const nextCy = nextCells.length ? nextCells[0].y : last.cy;
             if (
               Math.hypot(
                 nextCp.position.x - last.x,
                 nextCp.position.z - last.z,
               ) > 1.5
-            )
+            ) {
+              if (i + 1 >= total && nextCells.length)
+                route.push({
+                  x: nextCp.position.x,
+                  y: nextCells[0].y * 5,
+                  z: nextCp.position.z,
+                  cy: nextCells[0].y,
+                });
               route.push({
                 x: nextCp.position.x,
                 y: nextY,
                 z: nextCp.position.z,
                 cy: nextCy,
               });
+            }
             if (i + 1 < total)
               gatePts.push({
                 x: nextCp.position.x,
@@ -14747,6 +14759,10 @@ function ptHeapPop(heap) {
         }
         ptRacingDriveBody() {
           this.ptDidPlan = false;
+          if (PT_CHEAT.autoWin) {
+            this.ptAutoWinDrive();
+            return;
+          }
           if (!PT_CHEAT.noClip && !PT_CHEAT.noCollisions) {
             // Auto Drive uses normal collisions unless the No Collisions
             // module is on.
@@ -14771,7 +14787,6 @@ function ptHeapPop(heap) {
             this.ptLineError = null;
             this.ptLineIndex = 0;
             this.ptLineRecoveries = 0;
-            this.ptLineStuck = 0;
             this.ptLineReverse = 0;
             this.ptLineOff = 0;
             this.ptLineFlip = 0;
@@ -14888,8 +14903,7 @@ function ptHeapPop(heap) {
             this.ptRacingPost();
             return;
           }
-          const quality = PT_QUALITY[settings.quality] ? settings.quality : "medium";
-          const lowMode = quality === "low";
+
           const fwd = (this.ptFwd || (this.ptFwd = new ct(0, 0, 1)))
             .set(0, 0, 1)
             .applyQuaternion(quat);
@@ -14907,7 +14921,7 @@ function ptHeapPop(heap) {
           this.ptLineEdge = edge;
           const avoid = this.ptRacingScanAvoid(line, bestIdx, pos, fwd, rightVec);
           let aimSide = 0;
-          const edgeMargin = lowMode ? 2.8 : 1.8;
+          const edgeMargin = 1.8;
           if (p && edge < edgeMargin) aimSide += lat > 0 ? -1 : 1;
           // Only steer around a wall when one side is clear and the car has
           // room. At a hairpin both sides are walls; the line must steer.
@@ -14919,8 +14933,8 @@ function ptHeapPop(heap) {
           let look = Math.max(
             6,
             Math.min(
-              lowMode ? 14 : 40,
-              (lowMode ? 8 : Number(settings.lookahead || 14)) + speed * 0.06,
+              40,
+              Number(settings.lookahead || 14) + speed * 0.06,
             ),
           );
           // A long look-ahead cuts across a hairpin. Look at the next point
@@ -14937,14 +14951,14 @@ function ptHeapPop(heap) {
             const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
             sharp = Math.max(sharp, Math.acos(dot));
           }
-          if (sharp > 0.5) look = Math.min(look, lowMode ? 7 : 9);
+          if (sharp > 0.5) look = Math.min(look, 9);
           let ti = bestIdx;
           while (ti < n - 1 && line.ps[ti + 1] - s0 < look) ti++;
           let tx = line.px[ti],
             ty = line.py[ti],
             tz = line.pz[ti];
           if (p && aimSide !== 0) {
-            const room = Math.max(0, Math.min(p.half - 1, lowMode ? 3.2 : 2.2));
+            const room = Math.max(0, Math.min(p.half - 1, 2.2));
             tx += p.nx * aimSide * room;
             tz += p.nz * aimSide * room;
           }
@@ -14958,7 +14972,7 @@ function ptHeapPop(heap) {
           // Distance based braking. A far corner has a high allowed entry
           // speed, so the car does not brake early for it. A near corner
           // lowers the allowed speed and the car brakes only then.
-          const brakeDecel = Math.max(7, (line.brakeDecel || 12) * (lowMode ? 0.9 : 1));
+          const brakeDecel = Math.max(7, line.brakeDecel || 12);
           const currentMs = Math.max(0, speed / 3.6);
           const brakeDist = (currentMs * currentMs) / (2 * brakeDecel) + currentMs * 0.35;
           const horizonDist = Math.min(400, Math.max(60, brakeDist + 30));
@@ -14974,11 +14988,10 @@ function ptHeapPop(heap) {
               dz = pz[i + 1] - pz[i],
               dy = py[i + 1] - py[i];
             const slope = Math.abs(dy) / Math.max(0.1, Math.hypot(dx, dz));
-            // A drop is not a wall. Let the car fall off a gate step at a
-            // low speed, but never try to climb a near-vertical face.
-            if (slope > 1.2)
-              return dy < 0 ? (lowMode ? 12 : 18) : 0;
-            if (slope > 0.7) return dy < 0 ? 26 : lowMode ? 10 : 16;
+            // A drop is not a wall. Do not try to climb a near-vertical
+            // face. The gate route uses the drivable road height instead.
+            if (slope > 1.2) return dy < 0 ? 18 : 0;
+            if (slope > 0.7) return dy < 0 ? 26 : 16;
             const ax = px[i] - px[i - 1],
               az = pz[i] - pz[i - 1];
             const bx = px[i + 1] - px[i],
@@ -14988,20 +15001,17 @@ function ptHeapPop(heap) {
             if (la < 0.1 || lb < 0.1) return Infinity;
             const dot = Math.max(-1, Math.min(1, (ax * bx + az * bz) / (la * lb)));
             const turn = Math.acos(dot);
-            if (turn > 1.0) return lowMode ? 18 : 24;
-            if (turn > 0.65) return lowMode ? 30 : 38;
-            if (turn > 0.4) return lowMode ? 45 : 55;
-            if (turn > 0.22) return lowMode ? 65 : 78;
+            if (turn > 1.0) return 24;
+            if (turn > 0.65) return 38;
+            if (turn > 0.4) return 55;
+            if (turn > 0.22) return 78;
             return Infinity;
           };
           for (let i = bestIdx + 1; i <= limitIdx; i++) {
             const ds = Math.max(0, line.ps[i] - s0 - currentMs * 0.2);
             const vCurve = curveSpeed(i);
             const vLimit = Math.min(line.pv[i], vCurve);
-            const allow =
-              vCurve === 0
-                ? 0
-                : Math.sqrt((vLimit / 3.6) ** 2 + 2 * brakeDecel * ds) * 3.6;
+            const allow = Math.sqrt((vLimit / 3.6) ** 2 + 2 * brakeDecel * ds) * 3.6;
             if (allow < targetSpeed) targetSpeed = allow;
           }
           // A hard heading error means a tight corner. Slow down more than the
@@ -15049,23 +15059,18 @@ function ptHeapPop(heap) {
           const atStart = line.ps[bestIdx] < PT_START_DIST && speed < 20;
           if (atStart) {
             this.ptLineOff = 0;
-            this.ptLineStuck = 0;
           } else {
             if (!onRoad && !onLine) this.ptLineOff = (this.ptLineOff || 0) + 1;
             else this.ptLineOff = 0;
-            const stuck = speed < 2 && !this.ptLineReverse;
-            this.ptLineStuck = stuck ? (this.ptLineStuck || 0) + 1 : 0;
           }
-          const offLimit = lowMode ? 90 : 400;
-          const stuckLimit = lowMode ? 45 : 90;
+          const offLimit = 400;
           if (
             !atStart &&
-            (this.ptLineOff > offLimit || this.ptLineStuck > stuckLimit) &&
+            this.ptLineOff > offLimit &&
             this.ptLineReverse <= 0
           ) {
             this.ptLineReverse = 70;
             this.ptLineRecoveries = (this.ptLineRecoveries || 0) + 1;
-            this.ptLineStuck = 0;
             this.ptLineOff = 0;
           }
           if (this.ptLineReverse > 0) {
@@ -15089,8 +15094,8 @@ function ptHeapPop(heap) {
           // car is above the speed that the next section allows.
           let brake = !!this.ptBraking;
           if (brake) {
-            if (over <= (lowMode ? 1.5 : 2.5) && demand > -0.2) brake = false;
-          } else if (over > (lowMode ? 3.5 : 5) && demand < -0.6) {
+            if (over <= 2.5 && demand > -0.2) brake = false;
+          } else if (over > 5 && demand < -0.6) {
             brake = true;
           }
           if (
@@ -15103,7 +15108,7 @@ function ptHeapPop(heap) {
           let throttle = !brake && (demand > 0.2 || speed < 4);
           if (slide) {
             throttle = false;
-            brake = over > (lowMode ? 2 : 4);
+            brake = over > 4;
           }
           this.ptBraking = brake;
           // Positive angle is to the left of the car.
@@ -15122,6 +15127,79 @@ function ptHeapPop(heap) {
           this.ptLineTargetSpeed = targetSpeed;
           this.ptLineRemain = line.rem[bestIdx];
           this.ptRacingPost();
+        }
+        ptAutoWinDrive() {
+          const track = Rs(this, hs, "f");
+          if (null == track) {
+            this.ptRacingControls(false, false, false, false);
+            return;
+          }
+          const total = track.getTotalNumberOfCheckpointIndices();
+          const next = this.getNextCheckpointIndex();
+          const target =
+            next >= total
+              ? track.getFinishTransform()
+              : track.getCheckpointTransform(next);
+          if (null == target) {
+            this.ptRacingControls(false, false, false, false);
+            return;
+          }
+          this.ptWinTotal = total;
+          this.ptLineError = null;
+          this.ptLineOnRoad = false;
+          this.ptLineTargetSpeed = PT_CHEAT.autoWinSpeed;
+          this.ptLineRemain = 0;
+          this.ptTarget = this.ptTarget || { x: 0, y: 0, z: 0 };
+          this.ptTarget.x = target.position.x;
+          this.ptTarget.y = target.position.y;
+          this.ptTarget.z = target.position.z;
+          this.ptAutoWinFly(
+            target.position.x,
+            target.position.y,
+            target.position.z,
+          );
+          this.ptRacingPost();
+        }
+        ptAutoWinFly(tx, ty, tz) {
+          const body = Rs(this, fs, "f");
+          if (null == body) return;
+          const pos = this.getPosition();
+          const quat = this.getQuaternion();
+          const dx = tx - pos.x;
+          const dy = ty - pos.y;
+          const dz = tz - pos.z;
+          const dist = Math.hypot(dx, dy, dz) || 1;
+          const cap = Math.max(20, Math.min(90, Number(PT_CHEAT.autoWinSpeed) || 55));
+          // Slow down near a gate so the car passes through it, not past it.
+          const speed = Math.max(7, Math.min(cap, dist * 1.6));
+          const vel = new Ammo.btVector3(
+            (dx / dist) * speed,
+            (dy / dist) * speed,
+            (dz / dist) * speed,
+          );
+          body.setLinearVelocity(vel);
+          Ammo.destroy(vel);
+          const fwd = (this.ptFwd || (this.ptFwd = new ct(0, 0, 1)))
+            .set(0, 0, 1)
+            .applyQuaternion(quat);
+          const yaw = Math.atan2(fwd.x, fwd.z);
+          const desired = Math.atan2(dx, dz);
+          const err = Math.atan2(
+            Math.sin(desired - yaw),
+            Math.cos(desired - yaw),
+          );
+          const up = (this.ptUp || (this.ptUp = new ct(0, 1, 0)))
+            .set(0, 1, 0)
+            .applyQuaternion(quat);
+          const av = new Ammo.btVector3(
+            Math.max(-2.5, Math.min(2.5, -up.z * 4)),
+            Math.max(-2.5, Math.min(2.5, err * 3)),
+            Math.max(-2.5, Math.min(2.5, up.x * 4)),
+          );
+          body.setAngularVelocity(av);
+          Ammo.destroy(av);
+          body.activate();
+          this.ptRacingControls(false, false, false, false);
         }
         ptRacingFly(tx, ty, tz, targetSpeed, idx) {
           const body = Rs(this, fs, "f");
@@ -15212,8 +15290,7 @@ function ptHeapPop(heap) {
             lapTime: line ? +line.totalTime.toFixed(1) : 0,
             error: this.ptLineError || null,
             onRoad: !!this.ptLineOnRoad,
-            flying: !!(PT_CHEAT.noCollisions || PT_CHEAT.noClip),
-            stuck: (this.ptLineStuck || 0) > 0,
+            flying: !!(PT_CHEAT.noCollisions || PT_CHEAT.noClip || PT_CHEAT.autoWin),
             recoveries: this.ptLineRecoveries || 0,
             target: this.ptTarget
               ? { x: this.ptTarget.x, y: this.ptTarget.y, z: this.ptTarget.z }
@@ -15266,7 +15343,6 @@ function ptHeapPop(heap) {
           Ns(this, vs, new So(), "f");
           this.ptLineIndex = 0;
           this.ptLineRecoveries = 0;
-          this.ptLineStuck = 0;
           this.ptLineReverse = 0;
           this.ptLineOff = 0;
           this.ptLineFlip = 0;
@@ -17065,7 +17141,11 @@ function ptHeapPop(heap) {
                 n.forEach((car) => car.model.teleportToNextCheckpoint());
                 break;
               case 103:
-                n.forEach((car) => car.model.resetToStart());
+                PT_CHEAT.autoWin = false;
+                n.forEach((car) => {
+                  car.model.setNoCollisions(!!PT_CHEAT.noCollisions);
+                  car.model.resetToStart();
+                });
                 break;
               case 104:
                 PT_CHEAT.noGravity = t.data.noGravity;
@@ -17079,7 +17159,9 @@ function ptHeapPop(heap) {
               case 107:
                 PT_CHEAT.autoDrive = t.data.autoDrive;
                 n.forEach((car) =>
-                  car.model.setNoCollisions(!!PT_CHEAT.noCollisions),
+                  car.model.setNoCollisions(
+                    !!PT_CHEAT.noCollisions || PT_CHEAT.autoWin,
+                  ),
                 );
                 break;
               case 108:
@@ -17089,7 +17171,9 @@ function ptHeapPop(heap) {
               case 113:
                 PT_CHEAT.noCollisions = !!t.data.noCollisions;
                 n.forEach((car) =>
-                  car.model.setNoCollisions(PT_CHEAT.noCollisions),
+                  car.model.setNoCollisions(
+                    PT_CHEAT.noCollisions || PT_CHEAT.autoWin,
+                  ),
                 );
                 break;
               case 120:
@@ -17175,6 +17259,28 @@ function ptHeapPop(heap) {
                   if (null != car.controls) car.model.ptCheatRespawn();
                 });
                 break;
+              case 138: {
+                const on = !!t.data.on;
+                PT_CHEAT.autoWin = on;
+                PT_CHEAT.autoWinFrames = 0;
+                const speed = Number(t.data.speed);
+                if (Number.isFinite(speed))
+                  PT_CHEAT.autoWinSpeed = Math.max(
+                    20,
+                    Math.min(90, speed),
+                  );
+                n.forEach((car) => {
+                  if (null == car.controls) return;
+                  car.model.setNoCollisions(
+                    on ? true : !!PT_CHEAT.noCollisions,
+                  );
+                  if (on) {
+                    car.model.ptLineError = null;
+                    car.model.resetToStart();
+                  }
+                });
+                break;
+              }
               case 109:
                 PT_CHEAT.port = t.data.port;
                 break;
@@ -17320,7 +17426,7 @@ function ptHeapPop(heap) {
               o -= 0.001;
               const e = [];
               const cars = n;
-              if (PT_CHEAT.autoDrive) {
+              if (PT_CHEAT.autoDrive || PT_CHEAT.autoWin) {
                 n.forEach((car) => {
                   if (
                     null != car.controls &&
@@ -17342,7 +17448,7 @@ function ptHeapPop(heap) {
                 )
                   do {
                     if (
-                      (PT_CHEAT.autoDrive || PT_CHEAT.assistSteer || PT_CHEAT.assistBrake) &&
+                      (PT_CHEAT.autoDrive || PT_CHEAT.autoWin || PT_CHEAT.assistSteer || PT_CHEAT.assistBrake) &&
                       null != r.controls &&
                       r.hasStarted() &&
                       !r.hasFinished()
@@ -17398,6 +17504,24 @@ function ptHeapPop(heap) {
                     }
                     r.step();
                     if (null != r.controls) r.ptCheatApply();
+                    if (PT_CHEAT.autoWin) {
+                      PT_CHEAT.autoWinFrames = (PT_CHEAT.autoWinFrames || 0) + 1;
+                      const limit = 180000;
+                      if (r.hasFinished() || PT_CHEAT.autoWinFrames > limit) {
+                        const winTime = r.getTime().numberOfFrames;
+                        const winCheckpoints = r.getNextCheckpointIndex();
+                        const winTotal = r.ptWinTotal || 0;
+                        PT_CHEAT.autoWin = false;
+                        r.setNoCollisions(!!PT_CHEAT.noCollisions);
+                        postMessage({
+                          messageType: 139,
+                          time: winTime,
+                          checkpoints: winCheckpoints,
+                          total: winTotal,
+                          timeout: !r.hasFinished(),
+                        });
+                      }
+                    }
                     if (
                       PT_CHEAT.practiceLoop &&
                       null != r.controls &&
