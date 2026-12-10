@@ -15,6 +15,9 @@ const START_WAIT = Number(process.env.PT_START_WAIT || 2500);
 const RESET_TEST = process.env.PT_RESET === "1";
 const INSTANT = process.env.PT_INSTANT === "1";
 const NC = process.env.PT_NC === "1";
+const MOON = process.env.PT_MOON === "1";
+const NOCLIP = process.env.PT_NOCLIP === "1";
+const DRIVE = process.env.PT_DRIVE === "1";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 fs.rmSync(PROFILE, { recursive: true, force: true });
@@ -133,6 +136,12 @@ await evalJs(
 if (NC) {
   await evalJs(`window.SeussClient && window.SeussClient.setNoCollisions(true)`);
 }
+if (MOON) {
+  await evalJs(`window.SeussClient && window.SeussClient.setMoonGravity(true)`);
+}
+if (NOCLIP) {
+  await evalJs(`window.SeussClient && window.SeussClient.setNoClip(true)`);
+}
 await sleep(300);
 console.log(
   "autoDrive:",
@@ -189,6 +198,8 @@ const diag = await evalJs(`(() => {
     msgs: window.__ptMsgs || 0,
     canvases: [...document.querySelectorAll("canvas")].map((c) => c.id),
     noCollisions: window.SeussClient?.state.on.noCollisions ?? null,
+    moon: window.SeussClient?.state.on.moon ?? null,
+    noClip: window.SeussClient?.state.on.noClip ?? null,
     flying: window.SeussClient?.telemetry.path?.flying ?? null,
     gates: window.SeussClient?.telemetry.line?.checkpoints ?? null,
     hudText: document.querySelector("#pt-hud")?.innerText ?? null,
@@ -206,6 +217,49 @@ fs.writeFileSync("diag.png", Buffer.from(diagShot.data, "base64"));
 
 const started = await waitFor(`!!window.SeussClient?.telemetry.car?.hasStarted`, 30000);
 console.log("race started:", started);
+
+if (DRIVE) {
+  const sample = () => evalJs(`(() => {
+    const c = window.SeussClient?.telemetry.car;
+    const p = window.SeussClient?.telemetry.path;
+    return c ? {
+      time: +(c.frames / 1000).toFixed(2),
+      kmh: Math.round(c.speedKmh),
+      x: +c.position.x.toFixed(2),
+      y: +c.position.y.toFixed(2),
+      z: +c.position.z.toFixed(2),
+      cp: c.nextCheckpointIndex,
+      done: c.hasFinished,
+      onRoad: p?.onRoad ?? null,
+    } : null;
+  })()`);
+  await evalJs(`window.SeussClient && window.SeussClient.setAutoDrive(false)`);
+  await sleep(400);
+  const before = await sample();
+  const key = {
+    key: "w",
+    code: "KeyW",
+    windowsVirtualKeyCode: 87,
+    nativeVirtualKeyCode: 87,
+  };
+  await send("Input.dispatchKeyEvent", { ...key, type: "keyDown" });
+  await sleep(2500);
+  const after = await sample();
+  await send("Input.dispatchKeyEvent", { ...key, type: "keyUp" });
+  const moved = Math.hypot(after.x - before.x, after.z - before.z);
+  console.log(
+    "DRIVE " +
+      JSON.stringify({
+        before,
+        after,
+        moved: +moved.toFixed(2),
+        drop: +(before.y - after.y).toFixed(2),
+      }),
+  );
+  chrome.kill();
+  ws.close();
+  process.exit(0);
+}
 
 if (INSTANT) {
   const layout = await evalJs(`(() => {
@@ -317,6 +371,8 @@ for (let i = 0; i < MAX_SECONDS * 2; i++) {
       pos: { x: c.position.x, y: c.position.y, z: c.position.z },
       pathLen: p?.path?.length || 0,
       targetSpeed: p?.targetSpeed || 0,
+      target: p?.target ?? null,
+      lineIndex: p?.lineIndex ?? null,
       lapTime: p?.lapTime || 0,
       remaining: p?.remaining || 0,
       onRoad: p?.onRoad ?? null,
