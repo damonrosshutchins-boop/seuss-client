@@ -836,17 +836,16 @@
     const number = tasTrackNumber();
     return number ? TAS_WR[number] || null : null;
   }
-  // Tracks 2, 6 and 10 in this copy are older layouts. The record line cannot
-  // pass their local gates, so Auto Win uses the local gate line from the
-  // start on them.
-  const TAS_LOCAL_LINE = [2, 6, 10];
-  function tasLocalLineTrack() {
-    return TAS_LOCAL_LINE.includes(tasTrackNumber());
+  // Tracks 2, 6 and 10 in this copy are older layouts. The record line is
+  // moved onto their local gate positions.
+  const TAS_ADAPTED = [2, 6, 10];
+  function tasAdaptedTrack() {
+    return TAS_ADAPTED.includes(tasTrackNumber());
   }
   function tasNoteText() {
     const record = currentTasRecord();
-    if (record && tasLocalLineTrack())
-      return "Local gate line - 0.6.3 WR " + record.time.toFixed(3) + " s";
+    if (record && tasAdaptedTrack())
+      return "0.6.3 WR " + record.time.toFixed(3) + " s - local gates adapted";
     if (record)
       return "TAS WR " + record.time.toFixed(3) + " s (0.6.3)";
     return "No official TAS WR for this track";
@@ -1272,7 +1271,7 @@
       id: "autoWin",
       cat: "Movement",
       name: "Auto Win",
-      desc: "Drives the current track on its TAS line: the 0.6.3 world-record position at each moment, or the local gate line on Tracks 2, 6 and 10 (older layouts) from the start. It does not aim at the gates. The run is marked assisted.",
+      desc: "Drives the current track on its TAS line: the 0.6.3 world-record position at each moment. Tracks 2, 6 and 10 in this copy are older layouts, so their line is moved onto the local gates. It follows the stored line; it does not steer gate to gate. The run is marked assisted.",
       kind: "action",
       icon: "flag",
       action: "autoWin",
@@ -3525,10 +3524,10 @@
     assistedRun = true;
     state.on.autoWin = true;
     save();
-    const localLine = tasLocalLineTrack();
+    const adapted = tasAdaptedTrack();
     const number = tasTrackNumber();
     // Only a track with a record line needs the route file.
-    const needsRoute = !localLine && !!currentTasRecord();
+    const needsRoute = !!currentTasRecord();
     // A second click or a stop makes the first start stale.
     const id = ++autoWinStartId;
     const begin = (routes) => {
@@ -3542,12 +3541,12 @@
         updateHud();
         return;
       }
-      const route = localLine ? null : routes?.[number] || null;
+      const route = routes?.[number] || null;
       send({ messageType: 103 });
       send({ messageType: 138, on: true, speed: 55, route });
       const record = currentTasRecord();
-      if (localLine) {
-        toast("Auto Win: local gate line from the start (assisted)");
+      if (adapted) {
+        toast("Auto Win: TAS WR line, adapted to local gates (assisted)");
       } else {
         toast(
           (route ? "Auto Win: TAS WR route (assisted)" : "Auto Win: assisted fly") +

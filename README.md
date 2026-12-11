@@ -6,7 +6,7 @@ The original game is by Kodub. This copy is for personal, single-player use. The
 
 **Live site:** <https://damonrosshutchins-boop.github.io/seuss-client/>
 
-**Read this first:** No Collisions is an assisted, off-road cheat that flies through walls. **Auto Win** replays the fastest known PolyTrack 0.6.3 TAS world-record line 1:1: the car keeps the record position and speed at each moment. Nine official tracks in this older copy match the record line and finish near the record time. Three tracks (2, 6 and 10) are older layouts, so Auto Win uses the local gate line there from the start. **Auto Drive** stays an assisted gate fly at 55 m/s. All runs are marked assisted: they are cheats, not clean laps. The copied game files have no license.
+**Read this first:** No Collisions is an assisted, off-road cheat that flies through walls. **Auto Win** replays the fastest known PolyTrack 0.6.3 TAS world-record line 1:1: the car keeps the record position and speed at each moment. Nine official tracks in this older copy match the record line and finish near the record time. Three tracks (2, 6 and 10) are older layouts, so their record line is smoothly moved onto the local gates. **Auto Drive** stays an assisted gate fly at 55 m/s. All runs are marked assisted: they are cheats, not clean laps. The copied game files have no license.
 
 ## Start the game locally
 
@@ -54,7 +54,7 @@ The GUI follows the Meteor Client layout:
 | Module | What it does |
 | --- | --- |
 | Auto Drive | Flies through every checkpoint and the finish at 55 m/s, with collisions off. Auto Win follows the TAS WR line instead. Toggle key V. Any driving key cancels. The run is marked assisted. |
-| Auto Win | One click: resets the run and replays the fastest known 0.6.3 TAS world-record line for the current track: the record position at each moment, at the record speed. It does not aim at the gates. Three local tracks are older layouts, so Auto Win uses the local gate line there from the start. The row shows the TAS WR time. Click it again, or click Reset Run, to stop. The run is marked assisted. |
+| Auto Win | One click: resets the run and replays the fastest known 0.6.3 TAS world-record line for the current track: the record position at each moment, at the record speed. It does not steer gate to gate. Three local tracks are older layouts, so their record line is moved onto the local gates. The row shows the TAS WR time. Click it again, or click Reset Run, to stop. The run is marked assisted. |
 | Speed | Multiplies the engine force (1x to 8x). |
 | Auto Checkpoint | Teleports through every checkpoint and then the finish line. |
 | Instant Finish | Jumps through all checkpoints and finishes the run. |
@@ -185,7 +185,7 @@ Limits: 128 KB per mod and 10 mods. URL mods need CORS. A mod has full page acce
 - The headless test browser did not encode a WebM file; it returned no data for canvas clips. Clip recording needs a normal browser. The PNG screenshot path was tested.
 - The HUD colors change the panel background, text and accent, not each line.
 - Assisted runs and DNF attempts are saved but are not used for the best time or best splits.
-- Auto Drive and Auto Win are assisted and pass through walls, so they cannot set a clean best time. Auto Win replays the 0.6.3 TAS WR line. Tracks 2, 6 and 10 in this copy have older layouts, so Auto Win uses the local gate line there from the start. The custom `sus` track has no TAS WR and uses the gate fly.
+- Auto Drive and Auto Win are assisted and pass through walls, so they cannot set a clean best time. Auto Win replays the 0.6.3 TAS WR line. Tracks 2, 6 and 10 in this copy have older layouts, so their record line is moved onto the local gates. The custom `sus` track has no TAS WR and uses the gate fly.
 - Car swap is a handling preset, not a 3D model swap. Size changes collisions and handling, not the visible body. Obstacle and wall removal change collisions only; the visible meshes stay.
 - Shortcut pads are 2D markers with an impulse, not 3D ramps. Pads save with the track where you place them, and they only show and fire on that track. **Reset pads** removes the current track's pads; **Reset all** removes every pad. Old pads without a track move to the last track on load. Ghost collisions push your car and the ghost marker; a saved ghost cannot be moved permanently.
 - Tool-assisted rewind and road magnet restart at the last safe point. The worker does not keep full state snapshots.
@@ -196,7 +196,7 @@ Limits: 128 KB per mod and 10 mods. URL mods need CORS. A mod has full page acce
 
 Auto Drive is an assisted gate fly. The controller aims at the next checkpoint gate, then the finish, at 55 m/s. The car passes through walls. The run is marked assisted and is not used for the best time.
 
-Auto Win is a one-click action. It resets the run and replays the track's 0.6.3 TAS world-record line. The race clock picks the point on the stored record line, so the car keeps the record position and speed at each moment. It does not aim at the gates. Nine official tracks match the 0.6.3 layout and finish near the record time. Tracks 2, 6 and 10 are older layouts, so Auto Win uses the local gate line there from the start. The toast says which line is in use. If the record line misses a gate on one of the other tracks, Auto Win falls back to the local gate line and posts "older local layout".
+Auto Win is a one-click action. It resets the run and replays the track's 0.6.3 TAS world-record line. The race clock picks the point on the stored record line, so the car keeps the record position and speed at each moment. It does not steer gate to gate. Nine official tracks match the 0.6.3 layout and finish near the record time. Tracks 2, 6 and 10 are older layouts, so their record line is smoothly moved onto the local gates. It keeps the record shape and speed and passes the old gates. Their times are not a 0.4.1 record and are not comparable to the 0.6.3 WR. The toast says which line is in use. If the line misses a gate, Auto Win falls back to the local gate line and posts "older local layout".
 
 Auto Drive is a toggle (V). It flies from the car's current position. Auto Win always starts from the reset position.
 
@@ -204,13 +204,13 @@ The path overlay no longer draws a planned racing line. It still draws saved gho
 
 ## Auto Win and the TAS WR
 
-**Auto Win** is a one-click action in the Movement panel. It resets the run and replays the fastest known PolyTrack 0.6.3 TAS world-record line for the current track. The replay is 1:1: the race clock picks the point on the stored record line, so the car keeps the record position at each moment. It does not aim at the checkpoints. The local finish line can trigger a little before or after the record finish, so the time can differ by a few tenths. The car passes through walls and the run is marked assisted, so it is not used for a clean best. Click **Win** again, or **Reset Run**, to stop. The row shows the TAS WR time for the current track.
+**Auto Win** is a one-click action in the Movement panel. It resets the run and replays the fastest known PolyTrack 0.6.3 TAS world-record line for the current track. The replay is 1:1: the race clock picks the point on the stored record line, so the car keeps the record position at each moment. It does not steer gate to gate. The local finish line can trigger a little before or after the record finish, so the time can differ by a few tenths. On Tracks 2, 6 and 10 the record line is moved onto the older local gates; those times are not comparable to the WR. The car passes through walls and the run is marked assisted, so it is not used for a clean best. Click **Win** again, or **Reset Run**, to stop. The row shows the TAS WR time for the current track.
 
-The route file `tas-routes.js` is about 400 KB. It loads only when Auto Win first needs the record line, not on every page load. Tracks 2, 6 and 10 and the custom `sus` track never load it. The browser caches the file after the first load.
+The route file `tas-routes.js` is about 400 KB. It loads only when Auto Win first needs the record line, not on every page load. The custom `sus` track never loads it. The browser caches the file after the first load.
 
 The record data comes from the public PolyTrack TAS project by wjairplane (0.6.3 inputs, `tools/makeroute.js`). The car cannot replay the raw 0.6.3 key inputs in this 0.4.1 copy because the physics changed. Auto Win replays the record positions and timing, not the inputs. The stored route has a point every 20 ms and keeps the record speed (about 90 m/s; the speed can be higher at a section link). After the record's last point, the car keeps the last direction for up to 0.5 s, so a local finish line just past the record point still triggers.
 
-Some local tracks are older layouts. Auto Win uses the local gate line on them from the start, and the start toast says "Auto Win: local gate line from the start (assisted)". Three official tracks need it: 2 (Winter 1), 6 (Summer 4) and 10 (Summer 6). Nine official tracks run the pure record line: 1, 3, 4, 5, 7, 8, 9, 12 and 13. The record line keeps a safety fallback: if it misses a gate on a matching track, Auto Win switches to the local gate line and posts "older local layout".
+Tracks 2 (Winter 1), 6 (Summer 4) and 10 (Summer 6) in this copy use older 0.4.1 layouts. I found no public 0.4.1 TAS inputs or recordings, and the old leaderboard server is offline. The 0.4.1 physics differ from 0.6.3, so the raw 0.6.3 runs do not fit. Auto Win uses the same 0.6.3 record line, smoothly moved onto the local gate positions: each local gate pulls the nearby part of the line onto the gate, and the rest keeps the record shape. The start toast says "Auto Win: TAS WR line, adapted to local gates (assisted)". Nine official tracks run the pure record line: 1, 3, 4, 5, 7, 8, 9, 12 and 13. The line keeps a safety fallback: if it misses a gate, Auto Win switches to the gate fly and posts "older local layout".
 
 TAS WR times (0.6.3) and the local track numbers:
 
@@ -237,20 +237,20 @@ Auto Win headless test, one click on the real button for each track:
 | Track | Line | Checkpoints | Time | Result |
 | --- | --- | --- | --- | --- |
 | Track 1 | record | 3/3 | 21.818 s | finished, assisted |
-| Track 2 | local gate from start | 2/2 | 16.171 s | finished, assisted |
+| Track 2 | adapted record, local gates | 2/2 | 16.931 s | finished, assisted |
 | Track 3 | record | 2/2 | 15.156 s | finished, assisted |
 | Track 4 | record | 3/3 | 19.968 s | finished, assisted |
 | Track 5 | record | 4/4 | 34.217 s | finished, assisted |
-| Track 6 | local gate from start | 4/4 | 38.633 s | finished, assisted |
+| Track 6 | adapted record, local gates | 4/4 | 33.814 s | finished, assisted |
 | Track 7 | record | 2/2 | 20.751 s | finished, assisted |
 | Track 8 | record | 8/8 | 49.294 s | finished, assisted |
 | Track 9 | record | 2/2 | 26.673 s | finished, assisted |
-| Track 10 | local gate from start | 10/10 | 49.553 s | finished, assisted |
+| Track 10 | adapted record, local gates | 10/10 | 36.887 s | finished, assisted |
 | sus (custom) | gate fly | 6/6 | 127.770 s | finished, assisted |
 | Track 12 | record | 2/2 | 20.147 s | finished, assisted |
 | Track 13 | record | 4/4 | 31.036 s | finished, assisted |
 
-All 12 official tracks finish. The nine record-line tracks keep the WR path and finish near the WR time. The three local-gate tracks fly the older local gates from the start, so their times do not follow the 0.6.3 WR time. Track 2 is faster (16.171 s vs 16.959 s) because the local line is a different route. The custom "sus" track has no route, so it uses the gate fly. These are headless times; a real GPU run can differ by a few hundredths.
+All 12 official tracks finish. The nine record-line tracks keep the WR path and finish near the WR time. The three older-layout tracks use the record line moved onto their local gates. Their times are not comparable to the 0.6.3 WR: the local finish can trigger before the record's last point, so they can be a little lower. The custom "sus" track has no route, so it uses the gate fly. These are headless times; a real GPU run can differ by a few hundredths.
 
 ## Custom car
 
