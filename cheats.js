@@ -836,8 +836,17 @@
     const number = tasTrackNumber();
     return number ? TAS_WR[number] || null : null;
   }
+  // Tracks 2, 6 and 10 in this copy are older layouts. The record line cannot
+  // pass their local gates, so Auto Win uses the local gate line from the
+  // start on them.
+  const TAS_LOCAL_LINE = [2, 6, 10];
+  function tasLocalLineTrack() {
+    return TAS_LOCAL_LINE.includes(tasTrackNumber());
+  }
   function tasNoteText() {
     const record = currentTasRecord();
+    if (record && tasLocalLineTrack())
+      return "Local gate line - 0.6.3 WR " + record.time.toFixed(3) + " s";
     if (record)
       return "TAS WR " + record.time.toFixed(3) + " s (0.6.3)";
     return "No official TAS WR for this track";
@@ -1263,7 +1272,7 @@
       id: "autoWin",
       cat: "Movement",
       name: "Auto Win",
-      desc: "Replays the fastest known 0.6.3 TAS world-record line for the current track: the record position at each moment. It does not aim at the gates. On three older local layouts it switches to the local gate line after a missed gate. The run is marked assisted.",
+      desc: "Drives the current track on its TAS line: the 0.6.3 world-record position at each moment, or the local gate line on Tracks 2, 6 and 10 (older layouts) from the start. It does not aim at the gates. The run is marked assisted.",
       kind: "action",
       icon: "flag",
       action: "autoWin",
@@ -3492,14 +3501,21 @@
     assistedRun = true;
     state.on.autoWin = true;
     save();
-    const route = window.PT_TAS_ROUTES?.[tasTrackNumber()] || null;
+    const localLine = tasLocalLineTrack();
+    const route = localLine
+      ? null
+      : window.PT_TAS_ROUTES?.[tasTrackNumber()] || null;
     send({ messageType: 103 });
     send({ messageType: 138, on: true, speed: 55, route });
     const record = currentTasRecord();
-    toast(
-      (route ? "Auto Win: TAS WR route (assisted)" : "Auto Win: assisted fly") +
-        (record ? " - TAS WR " + record.time.toFixed(3) + " s (0.6.3)" : ""),
-    );
+    if (localLine) {
+      toast("Auto Win: local gate line from the start (assisted)");
+    } else {
+      toast(
+        (route ? "Auto Win: TAS WR route (assisted)" : "Auto Win: assisted fly") +
+          (record ? " - TAS WR " + record.time.toFixed(3) + " s (0.6.3)" : ""),
+      );
+    }
     status("Auto Win running");
     renderPanels();
     updateHud();
