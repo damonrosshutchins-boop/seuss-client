@@ -3497,31 +3497,89 @@
     );
   }
 
+  // The route file is about 400 KB. Load it on the first Auto Win that needs
+  // the record line, not on every page load. The browser caches it after that.
+  let tasRoutesLoad = null;
+  function loadTasRoutes() {
+    if (window.PT_TAS_ROUTES) return Promise.resolve(window.PT_TAS_ROUTES);
+    if (tasRoutesLoad) return tasRoutesLoad;
+    tasRoutesLoad = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "tas-routes.js";
+      script.async = true;
+      script.onload = () => {
+        if (window.PT_TAS_ROUTES) resolve(window.PT_TAS_ROUTES);
+        else reject(new Error("The route file is empty"));
+      };
+      script.onerror = () => reject(new Error("The route file did not load"));
+      document.head.appendChild(script);
+    }).catch((error) => {
+      tasRoutesLoad = null;
+      throw error;
+    });
+    return tasRoutesLoad;
+  }
+
+  let autoWinStartId = 0;
   function startAutoWin() {
     assistedRun = true;
     state.on.autoWin = true;
     save();
     const localLine = tasLocalLineTrack();
-    const route = localLine
-      ? null
-      : window.PT_TAS_ROUTES?.[tasTrackNumber()] || null;
-    send({ messageType: 103 });
-    send({ messageType: 138, on: true, speed: 55, route });
-    const record = currentTasRecord();
-    if (localLine) {
-      toast("Auto Win: local gate line from the start (assisted)");
-    } else {
-      toast(
-        (route ? "Auto Win: TAS WR route (assisted)" : "Auto Win: assisted fly") +
-          (record ? " - TAS WR " + record.time.toFixed(3) + " s (0.6.3)" : ""),
-      );
+    const number = tasTrackNumber();
+    // Only a track with a record line needs the route file.
+    const needsRoute = !localLine && !!currentTasRecord();
+    // A second click or a stop makes the first start stale.
+    const id = ++autoWinStartId;
+    const begin = (routes) => {
+      if (id !== autoWinStartId || !state.on.autoWin) return;
+      if (tasTrackNumber() !== number) {
+        state.on.autoWin = false;
+        save();
+        toast("Auto Win: the track changed, click Win again");
+        status("Auto Win off");
+        renderPanels();
+        updateHud();
+        return;
+      }
+      const route = localLine ? null : routes?.[number] || null;
+      send({ messageType: 103 });
+      send({ messageType: 138, on: true, speed: 55, route });
+      const record = currentTasRecord();
+      if (localLine) {
+        toast("Auto Win: local gate line from the start (assisted)");
+      } else {
+        toast(
+          (route ? "Auto Win: TAS WR route (assisted)" : "Auto Win: assisted fly") +
+            (record ? " - TAS WR " + record.time.toFixed(3) + " s (0.6.3)" : ""),
+        );
+      }
+      status("Auto Win running");
+      renderPanels();
+      updateHud();
+    };
+    if (!needsRoute || window.PT_TAS_ROUTES) {
+      begin(window.PT_TAS_ROUTES);
+      return;
     }
-    status("Auto Win running");
+    status("Auto Win: loading the TAS line...");
     renderPanels();
     updateHud();
+    loadTasRoutes()
+      .then(begin)
+      .catch(() => {
+        if (id !== autoWinStartId) return;
+        state.on.autoWin = false;
+        save();
+        toast("Auto Win: the TAS line did not load");
+        status("Auto Win off");
+        renderPanels();
+        updateHud();
+      });
   }
 
   function stopAutoWin() {
+    autoWinStartId++;
     state.on.autoWin = false;
     save();
     send({ messageType: 138, on: false });
