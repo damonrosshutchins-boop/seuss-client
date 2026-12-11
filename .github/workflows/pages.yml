@@ -36,6 +36,7 @@ jobs:
             --exclude='_site' \
             --exclude='.test-*' \
             --exclude='diag*.png' \
+            --exclude='tools' \
             ./ _site/
 
       - name: Upload site

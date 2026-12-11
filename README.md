@@ -212,6 +212,16 @@ The record data comes from the public PolyTrack TAS project by wjairplane (0.6.3
 
 Tracks 2 (Winter 1), 6 (Summer 4) and 10 (Summer 6) in this copy use older 0.4.1 layouts. I found no public 0.4.1 TAS inputs or recordings, and the old leaderboard server is offline. The 0.4.1 physics differ from 0.6.3, so the raw 0.6.3 runs do not fit. Auto Win uses the same 0.6.3 record line, smoothly moved onto the local gate positions: each local gate pulls the nearby part of the line onto the gate, and the rest keeps the record shape. The start toast says "Auto Win: TAS WR line, adapted to local gates (assisted)". Nine official tracks run the pure record line: 1, 3, 4, 5, 7, 8, 9, 12 and 13. The line keeps a safety fallback: if it misses a gate, Auto Win switches to the gate fly and posts "older local layout".
 
+### Rebuild the routes
+
+`tas-routes.js` is generated. Rebuild it with:
+
+```sh
+node tools/build-tas-routes.cjs
+```
+
+The script reads `tools/tas-routes-063.json` (the original 0.6.3 routes for all 12 tracks, kept in the repo) and `tools/local-gates.json` (the 0.4.1 gate positions for Tracks 2, 6 and 10). It moves the 0.6.3 line onto the local gates, keeps the record speed profile, and writes `tas-routes.js`. Tracks without local gates keep the 0.6.3 route. The tool checks the nearest distance to each local gate and stops if a gate is more than 2 m away. The routes match the committed file. The archived 0.6.3 originals for Tracks 2, 6 and 10 are kept next to the nine routes the client already uses.
+
 TAS WR times (0.6.3) and the local track numbers:
 
 | Track | 0.6.3 track | TAS WR |
