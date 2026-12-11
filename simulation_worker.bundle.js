@@ -1,4 +1,4 @@
-const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, autoWin: false, autoWinSpeed: 55, autoWinFrames: 0, noClip: false, noCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0, timeScale: 1, paused: false, stepFrames: 0, airBrakeUntil: 0, driftLock: false, driftAngle: 25, nitroOn: false, nitroBar: 1, gravityDir: "down", wallRide: false, mass: 1, friction: 1, size: 1, assistSteer: false, assistBrake: false, inputRecording: false, inputFrames: [], inputPlay: null, inputPlayIndex: 0, practiceLoop: false, practicePoint: null, practiceJump: 0, bounceProof: false, momentum: false };
+const PT_CHEAT = { speed: 1, autoCheckpoint: false, freezeTimer: false, noGravity: false, autoDrive: false, autoWin: false, autoWinSpeed: 55, autoWinFrames: 0, autoWinRoute: null, autoWinRouteIdx: 0, noClip: false, noCollisions: false, port: null, aggression: 70, safety: 4, lookahead: 14, useJumps: true, quality: "medium", planMs: 0, planAvg: 0, planWorst: 0, planCount: 0, planCache: false, ctrlMs: 0, ctrlAvg: 0, ctrlWorst: 0, timeScale: 1, paused: false, stepFrames: 0, airBrakeUntil: 0, driftLock: false, driftAngle: 25, nitroOn: false, nitroBar: 1, gravityDir: "down", wallRide: false, mass: 1, friction: 1, size: 1, assistSteer: false, assistBrake: false, inputRecording: false, inputFrames: [], inputPlay: null, inputPlayIndex: 0, practiceLoop: false, practicePoint: null, practiceJump: 0, bounceProof: false, momentum: false };
 
 function PT_MASS(body) {
   if (!body) return 900;
@@ -13892,9 +13892,105 @@ const PT_MOON_GRAVITY = -1.62;
           this.ptLineReverse = 0;
           this.ptLineOff = 0;
           this.ptLineFlip = 0;
+          if (
+            PT_CHEAT.autoWin &&
+            Array.isArray(PT_CHEAT.autoWinRoute) &&
+            PT_CHEAT.autoWinRoute.length > 1 &&
+            this.ptRouteMatch !== false
+          ) {
+            this.ptRouteReplay();
+            return;
+          }
           this.ptGateFlyDrive(
             PT_CHEAT.autoWin ? PT_CHEAT.autoWinSpeed : 55,
           );
+        }
+        // Auto Win: 1:1 replay of the TAS WR line. The race clock picks the
+        // point on the route, so the car passes the same gates at the same
+        // times as the record run. There is no gate aim and no shortcut.
+        ptRouteReplay() {
+          const route = PT_CHEAT.autoWinRoute;
+          const body = Rs(this, fs, "f");
+          const track = Rs(this, hs, "f");
+          if (null == body || null == track || !Array.isArray(route)) return;
+          const span = 0.02;
+          const t = this.getTime().numberOfFrames / 1000;
+          const last = route.length - 1;
+          const f = Math.min(last, Math.max(0, t / span));
+          const idx = Math.min(last - 1, Math.floor(f));
+          const u = Math.max(0, Math.min(1, f - idx));
+          const a = route[idx];
+          const b = route[idx + 1];
+          const dx = b[0] - a[0];
+          const dy = b[1] - a[1];
+          const dz = b[2] - a[2];
+          const over = Math.max(0, t - last * span);
+          const ext = Math.min(0.5, over);
+          const x = a[0] + dx * u + (dx / span) * ext;
+          const y = a[1] + dy * u + (dy / span) * ext;
+          const z = a[2] + dz * u + (dz / span) * ext;
+          const yaw = Math.atan2(dx, dz);
+          const pitch = -Math.atan2(dy, Math.hypot(dx, dz));
+          const cy = Math.cos(yaw / 2);
+          const sy = Math.sin(yaw / 2);
+          const cp = Math.cos(pitch / 2);
+          const sp = Math.sin(pitch / 2);
+          this.teleport(x, y, z, cy * sp, sy * cp, -sy * sp, cy * cp);
+          const ended = t > last * span;
+          const moving = !ended || over <= 0.5;
+          const vx = moving ? dx / span : 0;
+          const vy = moving ? dy / span : 0;
+          const vz = moving ? dz / span : 0;
+          const vel = new Ammo.btVector3(vx, vy, vz);
+          body.setLinearVelocity(vel);
+          Ammo.destroy(vel);
+          body.activate();
+          const next = this.getNextCheckpointIndex();
+          const total = track.getTotalNumberOfCheckpointIndices();
+          const watchKey = next + ":" + total;
+          if (this.ptGateWatch !== watchKey) {
+            const gate =
+              next >= total
+                ? track.getFinishTransform()
+                : track.getCheckpointTransform(next);
+            this.ptGateWatch = watchKey;
+            this.ptGateWatchIdx = last;
+            if (null != gate) {
+              let best = Infinity;
+              let bestI = last;
+              for (let i = idx; i < route.length; i += 2) {
+                const gx = route[i][0] - gate.position.x;
+                const gz = route[i][2] - gate.position.z;
+                const d = gx * gx + gz * gz;
+                if (d < best) {
+                  best = d;
+                  bestI = i;
+                }
+              }
+              this.ptGateWatchIdx = bestI;
+            }
+          }
+          const missed =
+            next >= total
+              ? ended && t > last * span + 1
+              : idx > this.ptGateWatchIdx + 100;
+          if (missed) {
+            this.ptRouteMatch = false;
+            postMessage({ messageType: 140, replay: false });
+            return;
+          }
+          this.ptRouteIdx = idx;
+          PT_CHEAT.autoWinRouteIdx = idx;
+          this.ptWinTotal = track.getTotalNumberOfCheckpointIndices();
+          this.ptLineError = null;
+          this.ptLineOnRoad = false;
+          this.ptLineTargetSpeed = Math.hypot(vx, vy, vz);
+          this.ptLineRemain = Math.max(0, (last - idx) * span);
+          this.ptTarget = this.ptTarget || { x: 0, y: 0, z: 0 };
+          this.ptTarget.x = x;
+          this.ptTarget.y = y;
+          this.ptTarget.z = z;
+          this.ptRacingPost();
         }
         ptGateFlyDrive(speed) {
           const track = Rs(this, hs, "f");
@@ -13955,7 +14051,9 @@ const PT_MOON_GRAVITY = -1.62;
             ? Math.max(20, Math.min(90, Number(opts.speed) || 55))
             : Math.min(18, (targetSpeed || 30) / 3.6);
           const speed = full
-            ? Math.max(7, Math.min(cap, dist * 1.6))
+            ? opts && opts.flat
+              ? cap
+              : Math.max(7, Math.min(cap, dist * 1.6))
             : Math.max(6, cap);
           const vy = full
             ? (dy / dist) * speed
@@ -16009,6 +16107,11 @@ const PT_MOON_GRAVITY = -1.62;
                     20,
                     Math.min(90, speed),
                   );
+                PT_CHEAT.autoWinRoute =
+                  on && Array.isArray(t.data.route) && t.data.route.length > 1
+                    ? t.data.route
+                    : null;
+                PT_CHEAT.autoWinRouteIdx = 0;
                 n.forEach((car) => {
                   if (null == car.controls) return;
                   car.model.setNoCollisions(
@@ -16016,6 +16119,12 @@ const PT_MOON_GRAVITY = -1.62;
                   );
                   if (on) {
                     car.model.ptLineError = null;
+                    car.model.ptRouteIdx = 0;
+                    car.model.ptRouteDone = false;
+                    car.model.ptRouteMatch = void 0;
+                    car.model.ptGateWatch = void 0;
+                    car.model.ptGateWatchIdx = 0;
+                    car.model.ptRouteTimeout = false;
                     car.model.resetToStart();
                   }
                 });

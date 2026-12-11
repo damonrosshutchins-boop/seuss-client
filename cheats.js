@@ -396,6 +396,12 @@
           state.input.playing = false;
           toast("Input playback done");
           renderPanels();
+        } else if (data && data.messageType === 140) {
+          toast(
+            data.replay
+              ? "Auto Win: 1:1 TAS WR line"
+              : "Auto Win: older local layout, using the local gate line",
+          );
         } else if (data && data.messageType === 139) {
           state.on.autoWin = false;
           assistedRun = true;
@@ -804,17 +810,17 @@
     // Storage can be blocked. Use the default.
   }
   // Fastest known tool-assisted records for the official tracks of PolyTrack
-  // 0.6.3. This 0.4.1 copy replaces Track 11 with a custom track, and it cannot
-  // replay the inputs (the tracks and the car physics changed), so the table
-  // is only a reference for Auto Win.
+  // 0.6.3. Auto Win replays the record positions and timing from these runs.
+  // This 0.4.1 copy replaces Track 11 with a custom track, so that track has
+  // no TAS WR.
   const TAS_WR = {
     1: { name: "Summer 1", time: 21.818 },
     2: { name: "Winter 1", time: 16.959 },
     3: { name: "Summer 2", time: 15.152 },
-    4: { name: "Summer 3", time: 20.152 },
+    4: { name: "Summer 3", time: 20.15 },
     5: { name: "Winter 3", time: 34.219 },
     6: { name: "Summer 4", time: 33.992 },
-    7: { name: "Desert 1", time: 25.009 },
+    7: { name: "Desert 1", time: 20.546 },
     8: { name: "Summer 5", time: 49.577 },
     9: { name: "Winter 2", time: 26.669 },
     10: { name: "Summer 6", time: 36.92 },
@@ -1249,7 +1255,7 @@
       id: "autoDrive",
       cat: "Movement",
       name: "Auto Drive",
-      desc: "Flies through every checkpoint and the finish at 55 m/s, with collisions off. Same assisted gate fly as Auto Win. Toggle key V. Any driving key cancels. The run is marked assisted.",
+      desc: "Flies through every checkpoint and the finish at 55 m/s, with collisions off. Auto Win follows the TAS WR line instead. Toggle key V. Any driving key cancels. The run is marked assisted.",
       kind: "toggle",
       icon: "route",
     },
@@ -1257,7 +1263,7 @@
       id: "autoWin",
       cat: "Movement",
       name: "Auto Win",
-      desc: "Fly through every gate and finish an official track. The tested 0.6.3 TAS WR inputs do not fit this 0.4.1 copy, so this is not a WR replay. The run is marked assisted.",
+      desc: "Replays the fastest known 0.6.3 TAS world-record line for the current track: the record position at each moment. It does not aim at the gates. On three older local layouts it switches to the local gate line after a missed gate. The run is marked assisted.",
       kind: "action",
       icon: "flag",
       action: "autoWin",
@@ -3486,11 +3492,12 @@
     assistedRun = true;
     state.on.autoWin = true;
     save();
+    const route = window.PT_TAS_ROUTES?.[tasTrackNumber()] || null;
     send({ messageType: 103 });
-    send({ messageType: 138, on: true, speed: 55 });
+    send({ messageType: 138, on: true, speed: 55, route });
     const record = currentTasRecord();
     toast(
-      "Auto Win: assisted fly" +
+      (route ? "Auto Win: TAS WR route (assisted)" : "Auto Win: assisted fly") +
         (record ? " - TAS WR " + record.time.toFixed(3) + " s (0.6.3)" : ""),
     );
     status("Auto Win running");
