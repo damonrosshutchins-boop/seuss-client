@@ -17,7 +17,11 @@
   const save = v => { try { localStorage.setItem(KEY, v); } catch (e) {} };
   let selected = load(); if (selected && !TRACKS[selected]) selected = "";
   const workers = [];
-  const send = () => workers.forEach(w => w.postMessage({ __tasSel: selected }));
+  // one step per race car the game creates; the menu arms that exact car only
+  let carSerial = 0;
+  let startingAt = 0; // a manual Start owns the navigation and must not be overridden by auto
+  const send = (mode = "play") => workers.forEach(w => w.postMessage({ __tasSel: selected, __tasFor: mode }));
+  const sendStop = () => workers.forEach(w => w.postMessage({ __tasSel: "", __tasFor: "stop" }));
 
   const RealWorker = window.Worker;
   window.Worker = function (url, opts) {
@@ -32,10 +36,21 @@
       return new RealWorker(url, opts);
     }
     const all = {}; for (const k in TRACKS) all[k] = TRACKS[k].s;
-    // the selected track's inputs arrive as a {__tasSel} message, caught before the game's handler
-    const sel = `self.__tasAll=${JSON.stringify(all)};self.__tas={i:0,s:[]};` +
-      `self.addEventListener("message",e=>{if(e.data&&e.data.__tasSel!==undefined){self.__tas={i:0,s:self.__tasAll[e.data.__tasSel]||[]};e.stopImmediatePropagation()}});`;
-    const hook = `if(t.frames==0)self.__tas.i=0;if(self.__tas.s.length){const T=self.__tas;t.userControls.buffer.length=0;` +
+    // The worker refuses to drive a new car with the old track's inputs.
+    // A car starts with no TAS unless the menu armed it for that exact car (current),
+    // a fresh Play click armed it (play), or the car is a restart of the same track.
+    const sel = `self.__tasAll=${JSON.stringify(all)};self.__tas={i:0,s:[]};self.__tasCar=null;self.__tasStarted=false;self.__tasTrack=null;self.__tasPending=null;` +
+      `self.addEventListener("message",e=>{const d=e.data;if(!d)return;` +
+      `if(d.__tasSel!==undefined){const s=self.__tasAll[d.__tasSel]||[];` +
+      `if(d.__tasFor==="stop"){self.__tas={i:0,s:[]};self.__tasPending=null}` +
+      `else if(d.__tasFor==="current"){if(self.__tasCar!==null&&!self.__tasStarted)self.__tas={i:0,s:s}}` +
+      `else{self.__tasPending={s:s,at:Date.now()}}e.stopImmediatePropagation();return}` +
+      `if(d.messageType===3){const same=self.__tasTrack===d.trackData;const p=self.__tasPending;let s=[];` +
+      `if(p&&Date.now()-p.at<15000)s=p.s;else if(same)s=self.__tas.s;` +
+      `self.__tas={i:0,s:s};self.__tasPending=null;self.__tasTrack=d.trackData;self.__tasCar=d.carId;self.__tasStarted=false;` +
+      `postMessage({__tasCarInfo:{car:d.carId,inputs:s.length,same:same}})}` +
+      `else if(d.messageType===5){self.__tasStarted=true;self.__tasPending=null}});`;
+    const hook = `if(t.userControls&&t.frames==0)self.__tas.i=0;if(t.userControls&&self.__tas.s.length){const T=self.__tas;t.userControls.buffer.length=0;` +
       `while(T.i<T.s.length&&T.s[T.i][0]<=t.frames){t.userControls[T.s[T.i][1]]=T.s[T.i][2];T.i++}}`;
     // the worker runs from a blob: URL, so resolve its relative loads against the game's base
     const shim = `(()=>{const B=${JSON.stringify(u.href)},R=x=>typeof x==="string"?new URL(x,B).href:x;` +
@@ -44,7 +59,18 @@
       `const i=self.importScripts;self.importScripts=(...x)=>i(...x.map(R))})();`;
     src = shim + sel + src.replace(ANCHOR, hook + ANCHOR);
     const w = new RealWorker(URL.createObjectURL(new Blob([src], { type: "text/javascript" })), opts);
-    workers.push(w); w.postMessage({ __tasSel: selected });
+    // count every car the game creates, so the menu can arm exactly that car
+    const post = w.postMessage;
+    w.postMessage = function (msg) {
+      if (msg && msg.messageType === 3) carSerial++;
+      return post.apply(w, arguments);
+    };
+    // test/diagnostic trail: what each new car got at birth (0 = old TAS refused)
+    w.addEventListener("message", (ev) => {
+      const d = ev.data;
+      if (d && d.__tasCarInfo) { try { (window.__tasCars = window.__tasCars || []).push(d.__tasCarInfo); } catch (e) {} }
+    });
+    workers.push(w);
     console.log("[TAS] physics worker patched");
     return w;
   };
@@ -54,55 +80,58 @@
   const visible = el => el && el.getClientRects().length > 0;
   const button = re => [...document.querySelectorAll("button, .button, [role=button]")].find(b => visible(b) && re.test(((b.innerText || "").trim() || b.getAttribute("aria-label") || b.getAttribute("title") || "").replace(/\s+/g, " ")));
   const press = (type) => document.body.dispatchEvent(new KeyboardEvent(type, { key: "w", code: "KeyW", keyCode: 87, which: 87, bubbles: true }));
+  // the live race clock is the big center time; a replay/ghost shows other times in #ui
+  const raceTime = () => {
+    const el = document.querySelector(".timer-ui .center .time");
+    if (el) { const m = (el.innerText || "").match(/\d\d:\d\d\.\d{3}/); if (m) return m[0]; }
+    const ui = document.querySelector("#ui");
+    return ui ? (ui.innerText.match(/Current\s*(\d\d:\d\d\.\d{3})/) || [])[1] : null;
+  };
   const waitButton = async (re, ms) => { const end = Date.now() + ms; do { const b = button(re); if (b) return b; await sleep(250); } while (Date.now() < end); return null; };
   async function start(status) {
     if (!selected) { status("pick a track"); return; }
-    send();
+    startingAt = Date.now();
     const name = TRACKS[selected].name;
     status("opening " + name);
     const find = () => button(new RegExp("^" + name + "(\\s|No|\\d|$)"));
     let tb = find();
     if (!tb) {
-      // Dismiss the intro on a race, demo or replay.
-      press("keydown"); await sleep(250); press("keyup");
-      for (let i = 0; i < 16 && /Welcome to PolyTrack!/.test(document.body.innerText); i++) await sleep(500);
-      // The main menu has Play; a race, demo, replay or finish has Exit.
-      // React to the first one, so Start on the main menu does not wait for Exit.
-      let action = null;
-      for (let k = 0; k < 32 && !action; k++) {
-        const exit = button(/^Exit$/);
-        if (exit) action = { el: exit, kind: "exit" };
-        else { const play = button(/^Play$/); if (play) action = { el: play, kind: "play" }; }
-        if (!action) await sleep(250);
-      }
-      if (!action) { const back = button(/^Back$/); if (back) action = { el: back, kind: "back" }; }
-      if (action) { action.el.click(); await sleep(action.kind === "exit" ? 3000 : 2500); }
-      tb = find();
-      if (!tb) {
-        const p = await waitButton(/^Play$/, 12000);
-        if (p) {
-          p.click();
-          for (let k = 0; k < 12 && !tb; k++) { await sleep(1000); tb = find(); }
+      // A race, demo, replay or finish has Exit; a track detail has Back; the main menu has Play.
+      // Do not press W here: on a loaded race that would start the open track.
+      for (let step = 0; step < 3 && !tb; step++) {
+        let action = null;
+        for (let k = 0; k < 24 && !action; k++) {
+          const exit = button(/^Exit$/);
+          const back = button(/^Back$/);
+          const play = button(/^Play$/);
+          if (exit) action = { el: exit, kind: "exit" };
+          else if (back) action = { el: back, kind: "back" };
+          else if (play) action = { el: play, kind: "play" };
+          if (!action) await sleep(250);
         }
+        if (!action) break;
+        action.el.click();
+        for (let k = 0; k < 24 && !tb; k++) { await sleep(500); tb = find(); }
       }
     }
     // tracks outside the official list (TRACKS[..].tab, e.g. "Community tracks") are on another tab of the track list
     const tab = TRACKS[selected].tab && button(new RegExp("^" + TRACKS[selected].tab + "$"));
     if (!tb && tab) { tab.click(); for (let k = 0; k < 10 && !tb; k++) { await sleep(1000); tb = find(); } }
-    if (!tb) { status("go to the track list first"); return; }
+    if (!tb) { startingAt = 0; status("go to the track list first"); return; }
     tb.click(); await sleep(2000);
     const play = button(/^Play$/);
-    if (!play) { status("Play button not found"); return; }
+    if (!play) { startingAt = 0; status("Play button not found"); return; }
+    send("play"); // this Play is for the track we just opened
     play.click(); await sleep(2000);
     // press W until the race timer runs (the track may still be loading: wait for its timer to appear)
-    const timer = () => (document.body.innerText.match(/Current\s*(\d\d:\d\d\.\d{3})/) || [])[1];
     let started = false;
     for (let k = 0; k < 25 && !started; k++) {
-      const t = timer();
+      const t = raceTime();
       if (t && t !== "00:00.000") started = true;
       else if (t) { press("keydown"); await sleep(300); press("keyup"); await sleep(700); }
       else await sleep(1000);
     }
+    startingAt = 0;
     status(started ? "running " + name : "press W to start");
   }
   function menu() {
@@ -331,7 +360,7 @@
     const status = (s) => {
       statusEl.textContent = s;
       statusEl.classList.toggle("ok", /^running /.test(s));
-      statusEl.classList.toggle("warn", /not found|not in list|more than one|track list|pick|press W/.test(s));
+      statusEl.classList.toggle("warn", /not found|not in list|more than one|track list|pick|press W|unknown|wrong track/.test(s));
       statusEl.classList.toggle("auto", /^auto:/.test(s));
     };
 
@@ -389,13 +418,17 @@
       if (onRow && root.classList.contains("open")) requestAnimationFrame(() => onRow.scrollIntoView({ block: "nearest" }));
     };
 
-    const pick = (key) => {
+    const setSelected = (key) => {
       selected = key && TRACKS[key] ? key : "";
       save(selected);
-      if (!selected) setAuto(false);
-      send();
       updateSelected();
       renderList();
+    };
+    let manualPickAt = 0;
+    const pick = (key) => {
+      manualPickAt = Date.now();
+      setSelected(key);
+      if (!selected) { sendStop(); setAuto(false); }
     };
 
     const updateSelected = () => {
@@ -435,12 +468,12 @@
       if (!/Author:|Personal best|Opponents/.test(text)) return false;
       return [...ui.querySelectorAll("button, .button, [role=button]")].some((b) => visible(b) && /^Play$/i.test((b.innerText || "").trim()));
     };
+    const timerOf = () => raceTime();
     const kick = () => {
       let tries = 0;
       const timer = setInterval(() => {
         if (!autoOn || !selected || tries++ >= 10) { clearInterval(timer); return; }
-        const ui = document.querySelector("#ui");
-        const t = ui ? (ui.innerText.match(/Current\s*(\d\d:\d\d\.\d{3})/) || [])[1] : null;
+        const t = timerOf();
         if (t && t !== "00:00.000") {
           clearInterval(timer);
           if (autoOn && selected) status("auto: running " + TRACKS[selected].name);
@@ -450,16 +483,57 @@
         setTimeout(() => press("keyup"), 150);
       }, 1100);
     };
+    let armedSerial = -1, armedKey = "";
     const arm = (key) => {
-      if (selected !== key) pick(key);
-      status("auto: " + TRACKS[key].name + " ready");
+      // detail screen / Play click: verified track, valid for the next car only
+      if (selected !== key) setSelected(key);
+      send("play");
+      const text = "auto: " + TRACKS[key].name + " ready";
+      if (statusEl.textContent !== text) status(text);
+    };
+    const stopTas = (msg) => {
+      if (selected) setSelected("");
+      sendStop();
+      armedSerial = -1; armedKey = "";
+      if (statusEl.textContent !== msg) status(msg);
+    };
+    const armCurrent = (key) => {
+      // race screen before the start: arm this car, not the next one
+      if (selected !== key) setSelected(key);
+      if (armedSerial !== carSerial || armedKey !== key) {
+        send("current");
+        armedSerial = carSerial; armedKey = key;
+      }
+      const text = "auto: " + TRACKS[key].name + " ready";
+      if (statusEl.textContent !== text) status(text);
     };
     const tick = () => {
-      if (!autoOn || !detailOpen()) return;
+      if (!autoOn) return;
+      if (startingAt && Date.now() - startingAt < 30000) return; // Start is driving the menus
       const found = detectTracks();
-      if (found.length === 0) { status("auto: track not in list"); return; }
-      if (found.length > 1) { status("auto: more than one track found"); return; }
-      arm(found[0]);
+      if (detailOpen()) {
+        if (found.length === 0) { status("auto: track not in list"); return; }
+        if (found.length > 1) { status("auto: more than one track found"); return; }
+        arm(found[0]);
+        return;
+      }
+      const t = timerOf();
+      if (!t) return; // not on a race screen
+      const running = t !== "00:00.000";
+      // a just-picked track is for the next race: do not let auto flip it back to the open race
+      if (selected && found.length === 1 && selected !== found[0] && Date.now() - manualPickAt < 8000) return;
+      if (found.length === 1) {
+        if (running) {
+          // never change the TAS in the middle of a race
+          if (selected !== found[0]) { stopTas("auto: wrong track - TAS off"); return; }
+          const text = "auto: running " + TRACKS[found[0]].name;
+          if (statusEl.textContent !== text) status(text);
+          return;
+        }
+        armCurrent(found[0]);
+        return;
+      }
+      stopTas(found.length ? "auto: more than one track - TAS off" : "auto: unknown track - TAS off");
     };
     const setAuto = (on) => {
       autoOn = !!on;
@@ -481,14 +555,20 @@
     startEl.onclick = () => start(status);
 
     document.addEventListener("click", (e) => {
-      if (!autoOn) return;
       const el = e.target && e.target.closest ? e.target.closest("button, .button, [role=button]") : null;
       if (!el || !visible(el) || !/^Play$/i.test((el.innerText || "").trim()) || !el.closest("#ui")) return;
       if (!detailOpen()) return;
       const found = detectTracks();
-      if (found.length !== 1) return;
-      arm(found[0]);
-      kick();
+      if (found.length !== 1) { sendStop(); return; }
+      if (autoOn) {
+        arm(found[0]);
+        kick();
+      } else if (found[0] === selected) {
+        // manual TAS: only arm when the open track is the selected one
+        send("play");
+      } else {
+        sendStop();
+      }
     }, true);
 
     renderTabs();
