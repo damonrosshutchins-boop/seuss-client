@@ -47,7 +47,7 @@
   Real.prototype.send = function () {
     if (!this.__ptMock) return realSend.apply(this, arguments);
     const url = this.__ptUrl;
-    if (/\/user(\?|$)/.test(url)) reply(this, { id: 0, username: "Driver", userToken: "local" });
+    if (/\/user(\?|$)/.test(url)) reply(this, { id: 0, nickname: "Driver", username: "Driver", userToken: "local" });
     else if (/leaderboardUserEntry/.test(url)) reply(this, { userEntry: null });
     else reply(this, { total: 0, entries: [] });
     return undefined;
