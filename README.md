@@ -24,4 +24,3 @@ These controls change the car you see and the speed display. **They do not chang
 
 The copied game files have no license. Publish them only if you have permission. The original game is by Kodub. The TAS inputs are from the public PolyTrack TAS project by wjairplane.
 
-The 0.4.1 client and its Seuss Client menu are described in [README-0.4.1.md](README-0.4.1.md).
