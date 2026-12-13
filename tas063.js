@@ -20,6 +20,7 @@
   // one step per race car the game creates; the menu arms that exact car only
   let carSerial = 0;
   let startingAt = 0; // a manual Start owns the navigation and must not be overridden by auto
+  let manualPick = ""; // a track picked by hand stays chosen until Start, Play, or another detail
   const send = (mode = "play") => workers.forEach(w => w.postMessage({ __tasSel: selected, __tasFor: mode }));
   const sendStop = () => workers.forEach(w => w.postMessage({ __tasSel: "", __tasFor: "stop" }));
 
@@ -87,9 +88,9 @@
     const ui = document.querySelector("#ui");
     return ui ? (ui.innerText.match(/Current\s*(\d\d:\d\d\.\d{3})/) || [])[1] : null;
   };
-  const waitButton = async (re, ms) => { const end = Date.now() + ms; do { const b = button(re); if (b) return b; await sleep(250); } while (Date.now() < end); return null; };
   async function start(status) {
     if (!selected) { status("pick a track"); return; }
+    manualPick = "";
     startingAt = Date.now();
     const name = TRACKS[selected].name;
     status("opening " + name);
@@ -424,10 +425,9 @@
       updateSelected();
       renderList();
     };
-    let manualPickAt = 0;
     const pick = (key) => {
-      manualPickAt = Date.now();
       setSelected(key);
+      manualPick = selected;
       if (!selected) { sendStop(); setAuto(false); }
     };
 
@@ -452,13 +452,22 @@
     };
     const toggle = () => setOpen(!root.classList.contains("open"));
 
-    const trackNameRe = (name) => new RegExp("(^|\\n)" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\s|$)", "m");
+    // each TAS track has a known author, so a custom track with the same name is rejected
+    const expectedAuthor = (name) => name === "La Infinita" ? "BonnieBeans" : "Kodub";
     const detectTracks = () => {
       const ui = document.querySelector("#ui");
       if (!ui) return [];
       const text = ui.innerText || "";
+      const author = text.match(/^Author:\s*(.+)$/m);
+      const authorName = author ? author[1].trim() : "";
+      const lines = text.split(/\r?\n/).map((s) => s.trim());
       const found = [];
-      for (const key in TRACKS) if (trackNameRe(TRACKS[key].name).test(text)) found.push(key);
+      for (const key in TRACKS) {
+        const name = TRACKS[key].name;
+        if (!lines.includes(name)) continue;
+        if (authorName && authorName !== expectedAuthor(name)) continue;
+        found.push(key);
+      }
       return found;
     };
     const detailOpen = () => {
@@ -468,12 +477,11 @@
       if (!/Author:|Personal best|Opponents/.test(text)) return false;
       return [...ui.querySelectorAll("button, .button, [role=button]")].some((b) => visible(b) && /^Play$/i.test((b.innerText || "").trim()));
     };
-    const timerOf = () => raceTime();
     const kick = () => {
       let tries = 0;
       const timer = setInterval(() => {
         if (!autoOn || !selected || tries++ >= 10) { clearInterval(timer); return; }
-        const t = timerOf();
+        const t = raceTime();
         if (t && t !== "00:00.000") {
           clearInterval(timer);
           if (autoOn && selected) status("auto: running " + TRACKS[selected].name);
@@ -514,14 +522,15 @@
       if (detailOpen()) {
         if (found.length === 0) { status("auto: track not in list"); return; }
         if (found.length > 1) { status("auto: more than one track found"); return; }
+        if (manualPick && found[0] !== manualPick) manualPick = ""; // another detail wins
         arm(found[0]);
         return;
       }
-      const t = timerOf();
+      const t = raceTime();
       if (!t) return; // not on a race screen
       const running = t !== "00:00.000";
-      // a just-picked track is for the next race: do not let auto flip it back to the open race
-      if (selected && found.length === 1 && selected !== found[0] && Date.now() - manualPickAt < 8000) return;
+      // a hand-picked track is for the next race: auto must not flip it back to the open race
+      if (manualPick && found.length === 1 && found[0] !== manualPick) return;
       if (found.length === 1) {
         if (running) {
           // never change the TAS in the middle of a race
@@ -560,6 +569,7 @@
       if (!detailOpen()) return;
       const found = detectTracks();
       if (found.length !== 1) { sendStop(); return; }
+      manualPick = "";
       if (autoOn) {
         arm(found[0]);
         kick();
