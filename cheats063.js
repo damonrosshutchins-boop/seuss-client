@@ -27,9 +27,11 @@
       S.note.id = "pt063-note";
       S.note.style.cssText =
         "position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:2147483647;" +
-        "background:rgba(140,20,20,.94);color:#fff;font:bold 14px sans-serif;padding:9px 12px;" +
-        "border-radius:6px;box-shadow:0 2px 8px rgba(0,0,0,.5);pointer-events:none;text-align:center;" +
-        "max-width:min(360px,calc(100vw - 24px))";
+        "background:linear-gradient(155deg,rgba(42,18,30,.97),rgba(20,10,16,.98));color:#ffd9a3;" +
+        "font:700 12px/1.45 'Segoe UI',Inter,system-ui,sans-serif;letter-spacing:.2px;padding:10px 14px;" +
+        "border-radius:10px;border:1px solid rgba(255,190,90,.4);border-left:3px solid #ffb347;" +
+        "box-shadow:0 12px 34px rgba(0,0,0,.55),0 0 18px rgba(255,150,60,.12);" +
+        "pointer-events:none;text-align:center;max-width:min(360px,calc(100vw - 24px))";
       document.body.appendChild(S.note);
     }
     S.note.textContent = WARNING;
@@ -43,20 +45,34 @@
   const updateHud = () => {
     if (!S.hud) return;
     S.hud.innerHTML =
-      "<b>PolyTrack 0.6.3 visual cheats</b><br>" +
-      "<span style='color:#ffd166'><b>VISUAL ONLY:</b> " + WARNING_BODY + "</span><br>" +
-      "F fly: <b id=\"pt063-fly\">" + (S.fly ? "ON" : "OFF") + "</b> &middot; " +
-      "X speed: <b id=\"pt063-speed\">x" + S.speed + "</b><br>" +
-      "E up &middot; Q down &middot; WASD move";
+      "<div style='display:flex;align-items:center;gap:6px;margin-bottom:4px'>" +
+      "<span style='width:8px;height:8px;border-radius:50%;background:#b98cff;box-shadow:0 0 8px #b98cff'></span>" +
+      "<b style='font-size:12.5px;letter-spacing:.3px'>POLYTRACK <span style='color:#b98cff'>0.6.3</span></b></div>" +
+      "<div style='color:#ffd166;font-weight:700;font-size:10.5px;line-height:1.4;margin-bottom:5px'>VISUAL ONLY: " + WARNING_BODY + "</div>" +
+      "<div style='color:#cfc7e6'>F fly <b id=\"pt063-fly\">" + (S.fly ? "ON" : "OFF") + "</b>" +
+      "<span style='color:#6f6688'> &middot; </span>X speed <b id=\"pt063-speed\">x" + S.speed + "</b></div>" +
+      "<div style='color:#8f86a6;margin-top:2px'>E up &middot; Q down &middot; WASD move</div>";
   };
   const boot = () => {
     if (S.hud) return;
+    if (!document.getElementById("pt063-style")) {
+      const style = document.createElement("style");
+      style.id = "pt063-style";
+      style.textContent =
+        "#pt063-hud, #pt063-hud * { font-family: 'Segoe UI', Inter, system-ui, sans-serif !important; }" +
+        "#pt063-note, #pt063-note * { font-family: 'Segoe UI', Inter, system-ui, sans-serif !important; }";
+      (document.head || document.documentElement).appendChild(style);
+    }
     S.hud = document.createElement("div");
     S.hud.id = "pt063-hud";
     S.hud.style.cssText =
-      "position:fixed;left:8px;bottom:64px;z-index:2147483646;background:rgba(20,24,60,.88);" +
-      "color:#fff;font:13px sans-serif;padding:6px 8px;border-radius:6px;line-height:1.5;" +
-      "pointer-events:none;text-shadow:1px 1px 1px rgba(0,0,0,.5);max-width:min(340px,calc(100vw - 16px))";
+      "position:fixed;left:10px;bottom:64px;z-index:2147483646;color:#f3efff;" +
+      "font:12px/1.5 'Segoe UI',Inter,system-ui,sans-serif;padding:10px 12px;" +
+      "border-radius:10px;border:1px solid rgba(176,128,255,.32);border-left:3px solid #b06bff;" +
+      "background:linear-gradient(155deg,rgba(32,21,62,.94),rgba(14,11,26,.96));" +
+      "box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);" +
+      "backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);" +
+      "pointer-events:none;max-width:min(340px,calc(100vw - 20px))";
     document.body.appendChild(S.hud);
     updateHud();
   };
