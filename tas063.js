@@ -203,9 +203,30 @@
       .pt-tas-check { width: 14px; flex: none; color: #b98cff; opacity: 0; font-size: 12px; }
       .pt-tas-row.on .pt-tas-check { opacity: 1; }
       .pt-tas-foot { position: relative; z-index: 1; padding: 10px 12px 8px; border-top: 1px solid rgba(255,255,255,.06); }
+      .pt-tas-auto { display: flex; align-items: center; gap: 8px; margin-bottom: 9px; }
+      .pt-tas-auto > span:first-child { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+      .pt-tas-auto b { color: #d9c7ff; font-size: 10px; letter-spacing: .8px; }
+      .pt-tas-auto small { color: #7f7697; font-size: 9.5px; letter-spacing: .2px; }
+      .pt-tas-autoval { min-width: 22px; text-align: right; color: #8f86a6; font: 600 9.5px/1 ui-monospace, "Cascadia Mono", monospace; }
+      .pt-tas-autoval.on { color: #b98cff; }
+      .pt-tas-switch {
+        width: 34px; height: 18px; flex: none; padding: 0; border-radius: 999px;
+        border: 1px solid rgba(150,120,220,.5); background: rgba(255,255,255,.08);
+        position: relative; cursor: pointer; transition: .15s;
+      }
+      .pt-tas-switch i {
+        position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+        background: #8b7aa8; transition: .15s;
+      }
+      .pt-tas-switch[aria-checked="true"] {
+        background: linear-gradient(90deg, #8b5cff, #5b8cff); border-color: rgba(190,150,255,.7);
+        box-shadow: 0 0 12px rgba(130,90,255,.45);
+      }
+      .pt-tas-switch[aria-checked="true"] i { left: 18px; background: #fff; }
       .pt-tas-status { font-size: 11px; color: #9c93b8; min-height: 15px; margin-bottom: 8px; }
       .pt-tas-status.ok { color: #8ff0b5; }
       .pt-tas-status.warn { color: #ffcf7a; }
+      .pt-tas-status.auto { color: #c9b8ff; }
       .pt-tas-start {
         width: 100%; border: 0; border-radius: 10px; padding: 11px 12px; cursor: pointer;
         font: 800 12px/1 "Segoe UI", sans-serif; letter-spacing: .9px; text-transform: uppercase; color: #fff;
@@ -241,7 +262,7 @@
       .pt-tas-pill:hover { border-color: rgba(190,150,255,.7); }
       .pt-tas-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: #b98cff; box-shadow: 0 0 8px #b98cff; }
       #tas-menu.pt-tas, #tas-menu.pt-tas * { font-family: "Segoe UI", Inter, system-ui, sans-serif !important; }
-      #tas-menu.pt-tas .pt-tas-time, #tas-menu.pt-tas .pt-tas-ver, #tas-menu.pt-tas .pt-tas-badge, #tas-menu.pt-tas kbd { font-family: ui-monospace, "Cascadia Mono", monospace !important; }
+      #tas-menu.pt-tas .pt-tas-time, #tas-menu.pt-tas .pt-tas-ver, #tas-menu.pt-tas .pt-tas-badge, #tas-menu.pt-tas .pt-tas-autoval, #tas-menu.pt-tas kbd { font-family: ui-monospace, "Cascadia Mono", monospace !important; }
       .pt-tas-pill { font-family: "Segoe UI", Inter, system-ui, sans-serif !important; }
       .pt-tas-pill kbd { font-family: ui-monospace, "Cascadia Mono", monospace !important; }
       @media (max-width: 420px), (max-height: 620px) {
@@ -286,6 +307,7 @@
       '<div class="pt-tas-tabs" role="tablist" aria-label="Track groups"></div>',
       '<div class="pt-tas-list" role="listbox" aria-label="Tracks"></div>',
       '<div class="pt-tas-foot">',
+      '<div class="pt-tas-auto"><span><b>AUTO</b><small>detect current track</small></span><button class="pt-tas-switch" type="button" role="switch" aria-checked="true" aria-label="Auto-detect current track" title="Auto-detect the track you open"><i></i></button><span class="pt-tas-autoval on">ON</span></div>',
       '<div class="pt-tas-status" aria-live="polite"></div>',
       '<button class="pt-tas-start" type="button" disabled>Start</button>',
       '</div>',
@@ -298,11 +320,19 @@
     const startEl = root.querySelector(".pt-tas-start");
     const statusEl = root.querySelector(".pt-tas-status");
     const selectedEl = root.querySelector(".pt-tas-selected");
+    const switchEl = root.querySelector(".pt-tas-switch");
+    const autoVal = root.querySelector(".pt-tas-autoval");
+
+    const AUTO_KEY = "tasAuto";
+    const loadAuto = () => { try { return localStorage.getItem(AUTO_KEY) !== "0"; } catch (e) { return true; } };
+    const saveAuto = (on) => { try { localStorage.setItem(AUTO_KEY, on ? "1" : "0"); } catch (e) {} };
+    let autoOn = loadAuto();
 
     const status = (s) => {
       statusEl.textContent = s;
       statusEl.classList.toggle("ok", /^running /.test(s));
-      statusEl.classList.toggle("warn", /not found|track list|pick|press W/.test(s));
+      statusEl.classList.toggle("warn", /not found|not in list|more than one|track list|pick|press W/.test(s));
+      statusEl.classList.toggle("auto", /^auto:/.test(s));
     };
 
     const renderTabs = () => {
@@ -355,11 +385,14 @@
         row.onclick = () => pick(key);
         listEl.appendChild(row);
       }
+      const onRow = listEl.querySelector(".pt-tas-row.on");
+      if (onRow && root.classList.contains("open")) requestAnimationFrame(() => onRow.scrollIntoView({ block: "nearest" }));
     };
 
     const pick = (key) => {
       selected = key && TRACKS[key] ? key : "";
       save(selected);
+      if (!selected) setAuto(false);
       send();
       updateSelected();
       renderList();
@@ -386,13 +419,83 @@
     };
     const toggle = () => setOpen(!root.classList.contains("open"));
 
+    const trackNameRe = (name) => new RegExp("(^|\\n)" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(\\s|$)", "m");
+    const detectTracks = () => {
+      const ui = document.querySelector("#ui");
+      if (!ui) return [];
+      const text = ui.innerText || "";
+      const found = [];
+      for (const key in TRACKS) if (trackNameRe(TRACKS[key].name).test(text)) found.push(key);
+      return found;
+    };
+    const detailOpen = () => {
+      const ui = document.querySelector("#ui");
+      if (!ui) return false;
+      const text = ui.innerText || "";
+      if (!/Author:|Personal best|Opponents/.test(text)) return false;
+      return [...ui.querySelectorAll("button, .button, [role=button]")].some((b) => visible(b) && /^Play$/i.test((b.innerText || "").trim()));
+    };
+    const kick = () => {
+      let tries = 0;
+      const timer = setInterval(() => {
+        if (!autoOn || !selected || tries++ >= 10) { clearInterval(timer); return; }
+        const ui = document.querySelector("#ui");
+        const t = ui ? (ui.innerText.match(/Current\s*(\d\d:\d\d\.\d{3})/) || [])[1] : null;
+        if (t && t !== "00:00.000") {
+          clearInterval(timer);
+          if (autoOn && selected) status("auto: running " + TRACKS[selected].name);
+          return;
+        }
+        press("keydown");
+        setTimeout(() => press("keyup"), 150);
+      }, 1100);
+    };
+    const arm = (key) => {
+      if (selected !== key) pick(key);
+      status("auto: " + TRACKS[key].name + " ready");
+    };
+    const tick = () => {
+      if (!autoOn || !detailOpen()) return;
+      const found = detectTracks();
+      if (found.length === 0) { status("auto: track not in list"); return; }
+      if (found.length > 1) { status("auto: more than one track found"); return; }
+      arm(found[0]);
+    };
+    const setAuto = (on) => {
+      autoOn = !!on;
+      saveAuto(autoOn);
+      switchEl.setAttribute("aria-checked", autoOn ? "true" : "false");
+      autoVal.textContent = autoOn ? "ON" : "OFF";
+      autoVal.classList.toggle("on", autoOn);
+      if (autoOn) {
+        status("auto: waiting for a track");
+        tick();
+      } else {
+        status(selected ? "selected " + TRACKS[selected].name : "TAS off");
+      }
+    };
+
+    switchEl.onclick = () => setAuto(!autoOn);
     root.querySelector(".pt-tas-x").onclick = () => setOpen(false);
     pill.onclick = () => setOpen(true);
     startEl.onclick = () => start(status);
 
+    document.addEventListener("click", (e) => {
+      if (!autoOn) return;
+      const el = e.target && e.target.closest ? e.target.closest("button, .button, [role=button]") : null;
+      if (!el || !visible(el) || !/^Play$/i.test((el.innerText || "").trim()) || !el.closest("#ui")) return;
+      if (!detailOpen()) return;
+      const found = detectTracks();
+      if (found.length !== 1) return;
+      arm(found[0]);
+      kick();
+    }, true);
+
     renderTabs();
     renderList();
     updateSelected();
+    setAuto(autoOn);
+    setInterval(tick, 500);
     document.body.append(pill, root);
     setOpen(true);
 
@@ -422,6 +525,9 @@
       close: () => setOpen(false),
       toggle,
       isOpen: () => root.classList.contains("open"),
+      auto: (on) => setAuto(on),
+      isAuto: () => autoOn,
+      current: () => selected,
     };
   }
   if (document.body) menu(); else document.addEventListener("DOMContentLoaded", menu);
