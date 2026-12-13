@@ -21,6 +21,10 @@
       window.__pt.fly.on = S.fly;
       window.__pt.fly.up = !!S.keys.KeyE;
       window.__pt.fly.down = !!S.keys.KeyQ;
+      window.__pt.fly.fwd = !!S.keys.KeyW;
+      window.__pt.fly.back = !!S.keys.KeyS;
+      window.__pt.fly.left = !!S.keys.KeyA;
+      window.__pt.fly.right = !!S.keys.KeyD;
     }
     if (typeof window.__ptSend === "function") window.__ptSend();
     else S.err = "TAS worker not ready";
@@ -66,7 +70,7 @@
       "<div style='color:#cfc7e6'>F fly <b id=\"pt063-fly\">" + (S.fly ? "ON" : "OFF") + "</b>" +
       "<span style='color:#6f6688'> &middot; </span>X speed <b id=\"pt063-speed\">x" + S.speed + "</b></div>" +
       "<div style='color:#8f86a6;margin-top:2px'>E up &middot; Q down &middot; WASD move</div>" +
-      "<div style='color:#8f86a6;margin-top:2px;font-size:10.5px'>Changes the race time and checkpoints.</div>";
+      "<div style='color:#8f86a6;margin-top:2px;font-size:10.5px'>TAS runs with this setting will not verify.</div>";
   };
 
   const boot = () => {
@@ -112,7 +116,7 @@
         updateHud();
         toast("Speed x" + S.speed);
       }
-      if (S.fly && (e.code === "KeyE" || e.code === "KeyQ")) send();
+      if (S.fly && /^KeyE$|^KeyQ$|^KeyW$|^KeyA$|^KeyS$|^KeyD$/.test(e.code)) send();
     },
     true
   );
@@ -120,7 +124,7 @@
     "keyup",
     (e) => {
       S.keys[e.code] = false;
-      if (e.code === "KeyE" || e.code === "KeyQ") send();
+      if (S.fly && /^KeyE$|^KeyQ$|^KeyW$|^KeyA$|^KeyS$|^KeyD$/.test(e.code)) send();
     },
     true
   );

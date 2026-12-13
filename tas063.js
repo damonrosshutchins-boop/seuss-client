@@ -31,7 +31,7 @@
   const send = (mode = "play") => workers.forEach(w => w.postMessage({ __tasSel: selected, __tasFor: mode }));
   const sendStop = () => workers.forEach(w => w.postMessage({ __tasSel: "", __tasFor: "stop" }));
   // speed/fly settings shared with cheats063.js; the patched worker reads them
-  const pt = window.__pt = window.__pt || { rate: 1, fly: { on: false, up: false, down: false } };
+  const pt = window.__pt = window.__pt || { rate: 1, fly: { on: false, up: false, down: false, fwd: false, back: false, left: false, right: false } };
   const sendPt = () => workers.forEach(w => w.postMessage({ __ptRate: pt.rate, __ptFly: pt.fly }));
   window.__ptSend = sendPt;
   window.__ptPatched = null;
@@ -53,7 +53,11 @@
     // A car starts with no TAS unless the menu armed it for that exact car (current),
     // a fresh Play click armed it (play), or the car is a restart of the same track.
     const sel = `self.__tasAll=${JSON.stringify(all)};self.__tas={i:0,s:[]};self.__tasCar=null;self.__tasStarted=false;self.__tasTrack=null;self.__tasPending=null;` +
-      `self.__ptRate=1;self.__ptFly={on:false,up:false,down:false};self.__ptSteps=()=>Math.max(1,Math.round(self.__ptRate||1));` +
+      `self.__ptRate=1;self.__ptFly={on:false,up:false,down:false,fwd:false,back:false,left:false,right:false};` +
+      `self.__ptSteps=()=>Math.max(1,Math.round(self.__ptRate||1));` +
+      // the car body is found by its exact position and its weight force at +135 floats;
+      // velocity is +121 floats from the position. The 227-byte state has the step counter
+      // at bytes 4-6 and the finish frame at 12-14; speed is a float at byte 7.
       `let __ptO=-1,__ptMiss=0;self.__ptAfter=(H8,e,i,r)=>{if(!self.__ptFly||!self.__ptFly.on||!e.userControls)return;` +
       `const F=new Float32Array(H8.buffer),dv=new DataView(H8.buffer),o=i+((H8[i+11]&2)?17:14);` +
       `const x=Math.fround(dv.getFloat32(o,true)),y=Math.fround(dv.getFloat32(o+4,true)),z=Math.fround(dv.getFloat32(o+8,true));` +
@@ -64,11 +68,11 @@
       `const qx=dv.getFloat32(o+12,true),qy=dv.getFloat32(o+16,true),qz=dv.getFloat32(o+20,true),qw=dv.getFloat32(o+24,true);` +
       `const fx=2*(qx*qz+qw*qy),fz=1-2*(qx*qx+qy*qy),rx=1-2*(qy*qy+qz*qz),rz=2*(qx*qz-qw*qy);` +
       `const sp=18;let vx=0,vy=0,vz=0;` +
-      `if(r.up){vx+=fx;vz+=fz}if(r.down){vx-=fx;vz-=fz}if(r.right){vx+=rx;vz+=rz}if(r.left){vx-=rx;vz-=rz}` +
+      `if(self.__ptFly.fwd){vx+=fx;vz+=fz}if(self.__ptFly.back){vx-=fx;vz-=fz}if(self.__ptFly.right){vx+=rx;vz+=rz}if(self.__ptFly.left){vx-=rx;vz-=rz}` +
       `if(self.__ptFly.up)vy+=1;if(self.__ptFly.down)vy-=1;` +
       `const L=Math.hypot(vx,vy,vz)||1;vx=vx/L*sp;vy=vy/L*sp;vz=vz/L*sp;` +
-      `F[__ptO+121]=vx;F[__ptO+122]=vy;F[__ptO+123]=vz;` +
-      `if((self.__ptN=(self.__ptN||0)+1)%50===0)postMessage({__ptInfo:{x,y,z,vy,on:true}})};` +
+      `F[__ptO+121]=vx;F[__ptO+122]=vy;F[__ptO+123]=vz;dv.setFloat32(i+7,Math.hypot(vx,vy,vz)*3.6,true);` +
+      `if((self.__ptN=(self.__ptN||0)+1)%50===0)postMessage({__ptInfo:{x,y,z,vy,kmh:Math.round(dv.getFloat32(i+7,true)),on:true}})};` +
       `self.addEventListener("message",e=>{const d=e.data;if(!d)return;` +
       `if(d.__ptRate!==undefined||d.__ptFly!==undefined){if(d.__ptRate!==undefined)self.__ptRate=d.__ptRate;if(d.__ptFly!==undefined)self.__ptFly=d.__ptFly;e.stopImmediatePropagation();return}` +
       `if(d.__tasSel!==undefined){const s=self.__tasAll[d.__tasSel]||[];` +
@@ -80,7 +84,8 @@
       `self.__tas={i:0,s:s};self.__tasPending=null;self.__tasTrack=d.trackData;self.__tasCar=d.carId;self.__tasStarted=false;` +
       `postMessage({__tasCarInfo:{car:d.carId,inputs:s.length,same:same}})}` +
       `else if(d.messageType===5){self.__tasStarted=true;self.__tasPending=null}});`;
-    const hook = `if(t.userControls&&t.frames==0)self.__tas.i=0;if(t.userControls&&self.__tas.s.length){const T=self.__tas;t.userControls.buffer.length=0;` +
+    // while fly is on the user's keys drive the car, so the TAS inputs pause
+    const hook = `if(t.userControls&&t.frames==0)self.__tas.i=0;if(t.userControls&&!self.__ptFly.on&&self.__tas.s.length){const T=self.__tas;t.userControls.buffer.length=0;` +
       `while(T.i<T.s.length&&T.s[T.i][0]<=t.frames){t.userControls[T.s[T.i][1]]=T.s[T.i][2];T.i++}}`;
     // the worker runs from a blob: URL, so resolve its relative loads against the game's base
     const shim = `(()=>{const B=${JSON.stringify(u.href)},R=x=>typeof x==="string"?new URL(x,B).href:x;` +

@@ -18,7 +18,7 @@ The Winter 1 TAS run finishes in 00:16.959 with 2/2 checkpoints. The menu status
 - **X**: speed x1, x2, x4, x8.
 - **F**: fly on and off. In fly mode, **E** goes up, **Q** goes down, and **WASD** moves forward, left, back and right.
 
-These are not visual effects. The speed control steps the car's physics more often per race frame, so the car really moves faster while the race timer counts normal time. The fly control writes the car's velocity in the physics engine, so the car really flies. Both change the race time and checkpoints.
+These are not visual effects. The speed control steps the car's physics more often per race frame, so the car really moves faster while the race timer counts normal time. The fly control writes the car's velocity in the physics engine, so the car really flies. Both change the race physics.
 
 A run with speed above x1 or fly on does not match normal physics, so it will not verify on the leaderboard. With speed x1 and fly off, the TAS runs are unchanged.
 
